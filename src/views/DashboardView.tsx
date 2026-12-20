@@ -7,12 +7,12 @@ import {
   Play,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import type { DashboardSummary } from '../../shared/types';
+import type { DashboardSummary, SemesterId } from '../../shared/types';
 import { api, ApiError } from '../lib/api';
 import { formatDateAr } from '../lib/labels';
 
 interface DashboardViewProps {
-  onOpenCurriculum: () => void;
+  onOpenCurriculum: (semesterId?: SemesterId) => void;
   onOpenLesson: (lessonId: string) => void;
   onOpenTopic: (topicId: string) => void;
   onStartTopicPractice: (lessonId: string, topicId: string, label: string) => void;
@@ -56,10 +56,9 @@ export function DashboardView({
     return (
       <div className="space-y-6 animate-pulse">
         <div className="h-44 bg-white dark:bg-[#141e22] rounded-2xl border border-slate-200 dark:border-slate-800" />
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="h-28 bg-white dark:bg-[#141e22] rounded-xl border border-slate-200 dark:border-slate-800" />
-          <div className="h-28 bg-white dark:bg-[#141e22] rounded-xl border border-slate-200 dark:border-slate-800" />
-          <div className="h-28 bg-white dark:bg-[#141e22] rounded-xl border border-slate-200 dark:border-slate-800" />
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="h-40 bg-white dark:bg-[#141e22] rounded-2xl border border-slate-200 dark:border-slate-800" />
+          <div className="h-40 bg-white dark:bg-[#141e22] rounded-2xl border border-slate-200 dark:border-slate-800" />
         </div>
       </div>
     );
@@ -86,7 +85,7 @@ export function DashboardView({
     } else if (rec.lessonId) {
       onOpenLesson(rec.lessonId);
     } else {
-      onOpenCurriculum();
+      onOpenCurriculum(rec.semesterId);
     }
   };
 
@@ -99,7 +98,7 @@ export function DashboardView({
       <section className="bg-white dark:bg-[#141e22] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
         <div className="space-y-3 max-w-2xl">
           <div className="text-xs font-semibold text-[#b5652b] dark:text-[#e59862]">
-            مرحباً، {data.user.displayName}
+            مرحباً، {data.user.displayName} · العام الدراسي <span dir="ltr" className="inline-block">{data.academicYear}</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-display font-bold text-slate-900 dark:text-white leading-snug">
             {data.recommendedNext.title}
@@ -109,7 +108,7 @@ export function DashboardView({
           </p>
           {data.lastStudied && (
             <div className="text-xs text-slate-500 dark:text-slate-400">
-              آخر موضوع درسته: الوحدة {data.lastStudied.unitOrder} — {data.lastStudied.lessonTitle} ·{' '}
+              آخر موضوع درسته: {data.lastStudied.semesterTitle} — الوحدة {data.lastStudied.unitOrder} ({data.lastStudied.lessonTitle}) ·{' '}
               {formatDateAr(data.lastStudied.lastStudiedAt)}
             </div>
           )}
@@ -131,7 +130,7 @@ export function DashboardView({
           </button>
           <button
             type="button"
-            onClick={onOpenCurriculum}
+            onClick={() => onOpenCurriculum()}
             className="inline-flex items-center gap-2 px-5 py-3 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-sm font-medium whitespace-nowrap"
           >
             تصفح المنهج
@@ -139,105 +138,154 @@ export function DashboardView({
         </div>
       </section>
 
-      {/* Real Progress Strip (Reading separated from Mastery!) */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-[#141e22] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-1">
-          <div className="text-xs text-slate-500 dark:text-slate-400">موضوعات تمت دراستها</div>
-          <div className="text-2xl font-display font-bold font-mono tabular-nums text-[#134e5e] dark:text-[#5eaec2]">
-            {data.contentCompletedTopicsCount}
-            <span className="text-sm font-normal text-slate-400"> / {data.totalTopicsCount}</span>
-          </div>
-          <div className="text-xs text-slate-500 dark:text-slate-400">{readingProgressPct}% من المحتوى</div>
+      {/* Combined Academic Year Progress Strip */}
+      <section className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">
+            ملخص العام الدراسي كاملاً
+          </h2>
+          <span className="text-xs text-slate-500 dark:text-slate-400">
+            الفصل الأول والفصل الثاني معاً
+          </span>
         </div>
-
-        <div className="bg-white dark:bg-[#141e22] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-1">
-          <div className="text-xs text-slate-500 dark:text-slate-400">موضوعات مُتقَنة بالتطبيق</div>
-          <div className="text-2xl font-display font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
-            {data.masteredTopicsCount}
-            <span className="text-sm font-normal text-slate-400"> / {data.totalTopicsCount}</span>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="bg-white dark:bg-[#141e22] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-1">
+            <div className="text-xs text-slate-500 dark:text-slate-400">موضوعات تمت دراستها</div>
+            <div className="text-2xl font-display font-bold font-mono tabular-nums text-[#134e5e] dark:text-[#5eaec2]">
+              {data.contentCompletedTopicsCount}
+              <span className="text-sm font-normal text-slate-400"> / {data.totalTopicsCount}</span>
+            </div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">{readingProgressPct}% من محتوى العام</div>
           </div>
-          <div className="text-xs text-slate-500 dark:text-slate-400">بعد حل أسئلة مستقلة صحيحة</div>
+
+          <div className="bg-white dark:bg-[#141e22] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-1">
+            <div className="text-xs text-slate-500 dark:text-slate-400">موضوعات مُتقَنة بالتطبيق</div>
+            <div className="text-2xl font-display font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+              {data.masteredTopicsCount}
+              <span className="text-sm font-normal text-slate-400"> / {data.totalTopicsCount}</span>
+            </div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">بعد حل أسئلة مستقلة صحيحة</div>
+          </div>
+
+          <div className="bg-white dark:bg-[#141e22] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-1">
+            <div className="text-xs text-slate-500 dark:text-slate-400">دقة الإجابات الموضوعية</div>
+            <div className="text-2xl font-display font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+              {data.totalAttemptsCount > 0 ? `${data.overallAccuracyPercent}%` : '—'}
+            </div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">
+              {data.answeredUniqueCount} من {data.totalQuestions} سؤالاً
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onOpenMistakes}
+            className="text-right bg-white dark:bg-[#141e22] border border-slate-200 dark:border-slate-800 hover:border-[#b5652b] rounded-xl p-5 space-y-1 transition-colors"
+          >
+            <div className="text-xs text-slate-500 dark:text-slate-400">دفتر الأخطاء المفتوحة</div>
+            <div className="text-2xl font-display font-bold font-mono tabular-nums text-[#b5652b] dark:text-[#e59862]">
+              {data.mistakesOpenCount}
+            </div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">عبر الفصلين الدراسيين</div>
+          </button>
         </div>
-
-        <div className="bg-white dark:bg-[#141e22] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-1">
-          <div className="text-xs text-slate-500 dark:text-slate-400">دقة الإجابات الموضوعية</div>
-          <div className="text-2xl font-display font-bold font-mono tabular-nums text-slate-900 dark:text-white">
-            {data.totalAttemptsCount > 0 ? `${data.overallAccuracyPercent}%` : '—'}
-          </div>
-          <div className="text-xs text-slate-500 dark:text-slate-400">
-            {data.answeredUniqueCount} من {data.totalQuestions} سؤالاً
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={onOpenMistakes}
-          className="text-right bg-white dark:bg-[#141e22] border border-slate-200 dark:border-slate-800 hover:border-[#b5652b] rounded-xl p-5 space-y-1 transition-colors"
-        >
-          <div className="text-xs text-slate-500 dark:text-slate-400">دفتر الأخطاء المفتوحة</div>
-          <div className="text-2xl font-display font-bold font-mono tabular-nums text-[#b5652b] dark:text-[#e59862]">
-            {data.mistakesOpenCount}
-          </div>
-          <div className="text-xs text-slate-500 dark:text-slate-400">تحتاج إعادة إتقان</div>
-        </button>
       </section>
 
-      {/* Units Overview */}
+      {/* Two Separate Semester Cards */}
       <section className="space-y-4">
         <div className="flex items-center justify-between">
-          <h2 className="text-xl font-display font-bold text-slate-900 dark:text-white">تقدم الوحدات الدراسية</h2>
+          <h2 className="text-xl font-display font-bold text-slate-900 dark:text-white">
+            الفصلان الدراسيان
+          </h2>
           <button
             type="button"
             onClick={onOpenProgress}
             className="text-xs font-semibold text-[#134e5e] dark:text-[#5eaec2] hover:underline inline-flex items-center gap-1"
           >
-            <span>التحليل الكامل</span>
+            <span>التحليل التفصيلي</span>
             <ArrowLeft className="w-3.5 h-3.5" />
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {data.units.map((u) => {
-            const pct = u.totalTopics > 0 ? Math.round((u.contentCompletedTopics / u.totalTopics) * 100) : 0;
-            return (
-              <button
-                key={u.id}
-                type="button"
-                onClick={onOpenCurriculum}
-                className="text-right bg-white dark:bg-[#141e22] border border-slate-200 dark:border-slate-800 hover:border-[#134e5e] dark:hover:border-[#5eaec2] rounded-xl p-5 space-y-3 transition-colors"
-              >
-                <div className="text-xs font-semibold text-[#b5652b] dark:text-[#e59862]">الوحدة {u.order}</div>
-                <h3 className="text-base font-display font-bold text-slate-900 dark:text-white leading-snug">
-                  {u.title}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          {data.bySemester.map((sem) => (
+            <div
+              key={sem.id}
+              className="bg-white dark:bg-[#141e22] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 flex flex-col justify-between gap-5"
+            >
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-[#b5652b] dark:text-[#e59862]">
+                    {sem.officialPartLabel}
+                  </span>
+                  <span className="font-mono tabular-nums font-semibold text-[#134e5e] dark:text-[#5eaec2]">
+                    {sem.completionPercent}% منجز
+                  </span>
+                </div>
+                <h3 className="text-xl font-display font-bold text-slate-900 dark:text-white">
+                  {sem.title}
                 </h3>
+                <div className="grid grid-cols-3 gap-3 text-xs pt-1">
+                  <div>
+                    <div className="text-slate-500 dark:text-slate-400">الوحدات / الدروس</div>
+                    <div className="font-mono font-bold tabular-nums text-slate-900 dark:text-white mt-0.5">
+                      {sem.totalUnits} / {sem.totalLessons}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500 dark:text-slate-400">الموضوعات المقروءة</div>
+                    <div className="font-mono font-bold tabular-nums text-[#134e5e] dark:text-[#5eaec2] mt-0.5">
+                      {sem.contentCompletedTopics}/{sem.totalTopics}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500 dark:text-slate-400">الدقة</div>
+                    <div className="font-mono font-bold tabular-nums text-emerald-700 dark:text-emerald-400 mt-0.5">
+                      {sem.totalAttempts > 0 ? `${sem.accuracyPercent}%` : '—'}
+                    </div>
+                  </div>
+                </div>
+
                 <div className="space-y-1.5 pt-1">
                   <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                    <span>مقروء: {u.contentCompletedTopics}/{u.totalTopics}</span>
-                    <span>مُتقَن: {u.masteredTopics}/{u.totalTopics}</span>
+                    <span>مُتقَن: {sem.masteredTopics}/{sem.totalTopics}</span>
+                    <span className="font-mono tabular-nums">{sem.answeredQuestions}/{sem.totalQuestions} سؤال</span>
                   </div>
-                  <div className="h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                  <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                     <div
-                      className="h-full bg-[#134e5e] dark:bg-[#5eaec2] rounded-full"
-                      style={{ width: `${pct}%` }}
+                      className="h-full bg-[#134e5e] dark:bg-[#5eaec2] rounded-full transition-all"
+                      style={{ width: `${sem.completionPercent}%` }}
                     />
                   </div>
                 </div>
-                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 pt-1 border-t border-slate-100 dark:border-slate-800">
-                  <span>{u.totalLessons} دروس</span>
-                  <span className="font-mono tabular-nums">{u.answeredQuestions}/{u.totalQuestions} سؤال</span>
-                </div>
-              </button>
-            );
-          })}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
+                <span className="text-xs text-slate-500 dark:text-slate-400">
+                  {sem.mistakesOpenCount > 0 ? `${sem.mistakesOpenCount} أخطاء مفتوحة` : 'لا توجد أخطاء مفتوحة'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onOpenCurriculum(sem.id)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#134e5e] hover:bg-[#0e3d4a] text-white text-xs sm:text-sm font-semibold transition-colors"
+                >
+                  <span>فتح {sem.shortTitle}</span>
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          ))}
         </div>
       </section>
 
-      {/* Weak Topics & Recent Activity */}
+      {/* Weak Topics Across Both Semesters & Recent Activity */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <section className="bg-white dark:bg-[#141e22] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-4">
           <div className="flex items-center gap-2">
             <AlertCircle className="w-5 h-5 text-[#b5652b] dark:text-[#e59862]" />
-            <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">موضوعات تحتاج مراجعة</h2>
+            <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">
+              موضوعات تحتاج مراجعة (الفصلان)
+            </h2>
           </div>
 
           {data.weakTopics.length === 0 ? (
@@ -256,7 +304,9 @@ export function DashboardView({
                     <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
                       {wt.topicTitle}
                     </div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400 truncate">{wt.lessonTitle}</div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                      {wt.semesterTitle} · {wt.lessonTitle}
+                    </div>
                   </button>
                   <div className="flex items-center gap-3 shrink-0">
                     <span className="font-mono text-sm font-bold tabular-nums text-[#b5652b] dark:text-[#e59862]">

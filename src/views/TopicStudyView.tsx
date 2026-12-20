@@ -119,7 +119,7 @@ export function TopicStudyView({
     );
   }
 
-  const { unit, lesson, topic, topicIndex, totalTopicsInLesson, prevTopic, nextTopic, mastery } = data;
+  const { semester, unit, lesson, topic, topicIndex, totalTopicsInLesson, prevTopic, nextTopic, mastery } = data;
   const isContentDone = mastery.contentCompleted;
 
   return (
@@ -129,6 +129,8 @@ export function TopicStudyView({
         <button type="button" onClick={onOpenCurriculum} className="hover:text-[#134e5e] dark:hover:text-[#5eaec2]">
           المنهج
         </button>
+        <span>‹</span>
+        <span>{semester?.title ?? ''}</span>
         <span>‹</span>
         <span>الوحدة {unit.order}: {unit.title}</span>
         <span>‹</span>

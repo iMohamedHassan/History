@@ -53,8 +53,38 @@ export const PROVENANCE_LABELS: Record<AnswerProvenance, string> = {
   user_pdf_answer_key_p18: 'نموذج إجابة الملف التكميلي (ص 18)',
   derived_from_user_pdf_text: 'مستخلص من نص الملف التكميلي',
   moe_printed_key: 'نموذج إجابة كتاب الوزارة',
+  derived_from_moe_student_book: 'مستخلص من نص كتاب الطالب الرسمي',
   generated_suggestion_rubric: 'مقترح استرشادي وفق معايير تصحيح (غير رسمي)',
   human_verified: 'معتمد بشرياً',
+};
+
+export const SEMESTER_LABELS: Record<'sem1' | 'sem2' | 'all', string> = {
+  sem1: 'الفصل الدراسي الأول',
+  sem2: 'الفصل الدراسي الثاني',
+  all: 'العام الدراسي كاملاً',
+};
+
+export const SEMESTER_SHORT_LABELS: Record<'sem1' | 'sem2' | 'all', string> = {
+  sem1: 'الفصل الأول',
+  sem2: 'الفصل الثاني',
+  all: 'العام الدراسي',
+};
+
+export const EXAM_TYPE_LABELS: Record<string, string> = {
+  lesson: 'اختبار درس',
+  unit: 'اختبار وحدة',
+  semester: 'اختبار فصل دراسي',
+  full_year: 'اختبار العام الدراسي الشامل',
+  custom: 'اختبار مخصص',
+  revision: 'اختبار مراجعة',
+  analytical: 'اختبار تحليلي متقدم',
+};
+
+export const SOURCE_STATUS_LABELS: Record<string, string> = {
+  processed: 'تمت المعالجة',
+  partially_processed: 'معالج جزئياً',
+  awaiting_upload: 'بانتظار الرفع',
+  failed: 'تعذرت المعالجة',
 };
 
 export const VERIFICATION_LABELS: Record<VerificationStatus, string> = {

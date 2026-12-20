@@ -15,6 +15,13 @@ import type {
   TopicStudyStateRecord,
   UserProfile,
 } from '../shared/types';
+import {
+  ALL_SEMESTER_2_QUESTIONS,
+  INITIAL_CONFLICTS,
+  INITIAL_EXAM_TEMPLATES,
+  INITIAL_SEMESTERS,
+  INITIAL_SOURCES,
+} from './data';
 import { enrichCurriculumWithTopicContent } from './data/topicContent';
 
 const { Pool } = pg;
@@ -53,7 +60,7 @@ export interface DataStoreSchema {
   settings: Record<string, { theme?: 'light' | 'dark'; fontScale?: number; highContrast?: boolean }>;
 }
 
-export const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;
 
 export function migrateStore(raw: Record<string, unknown>): DataStoreSchema | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -65,7 +72,7 @@ export function migrateStore(raw: Record<string, unknown>): DataStoreSchema | nu
     (s) => s && typeof s.expiresAt === 'string' && new Date(s.expiresAt).getTime() > now
   );
 
-  // Clean legacy learning event fields and rename source display titles neutrally
+  // Clean legacy learning event fields
   const cleanedEvents: LearningActivityEvent[] = (parsed.learningEvents ?? []).map((ev) => ({
     id: String(ev.id ?? ''),
     userId: String(ev.userId ?? ''),
@@ -74,12 +81,30 @@ export function migrateStore(raw: Record<string, unknown>): DataStoreSchema | nu
     createdAt: String(ev.createdAt ?? new Date().toISOString()),
   }));
 
-  const cleanedSources: SourceDocument[] = (parsed.sources ?? []).map((s) => {
+  // Ensure every existing source has semesterId and append missing official Part 2 sources without overwriting edits
+  const existingSources: SourceDocument[] = (parsed.sources ?? []).map((s) => {
     if (s.id === 'src-handoff-guide') {
-      return { ...s, title: 'دليل المواصفات وهيكل المنهج المرفق (25 صفحة)' };
+      return {
+        ...s,
+        semesterId: s.semesterId ?? 'all',
+        title: 'دليل المواصفات وهيكل المنهج المرجعي (25 صفحة)',
+      };
     }
-    return s;
+    const seedSrc = INITIAL_SOURCES.find((init) => init.id === s.id);
+    if (s.id === 'src-moe-student-book' && s.processedPages === 0 && seedSrc) {
+      return structuredClone(seedSrc);
+    }
+    return {
+      ...s,
+      semesterId: s.semesterId ?? (seedSrc?.semesterId ?? 'sem1'),
+    };
   });
+  const sourceIdSet = new Set(existingSources.map((s) => s.id));
+  for (const seedSrc of INITIAL_SOURCES) {
+    if (!sourceIdSet.has(seedSrc.id)) {
+      existingSources.push(structuredClone(seedSrc));
+    }
+  }
 
   // Ensure every topic has structured textbook content if migrating from v1
   let curriculum = parsed.curriculum;
@@ -89,6 +114,122 @@ export function migrateStore(raw: Record<string, unknown>): DataStoreSchema | nu
   if (!hasRichContent) {
     curriculum = enrichCurriculumWithTopicContent(curriculum);
   }
+
+  // Tag existing units/lessons/topics without overwriting Semester 1 records
+  const taggedExistingUnits = curriculum.units.map((u) => {
+    const semId = u.semesterId ?? (u.id.startsWith('s2-') ? 'sem2' : 'sem1');
+    return {
+      ...u,
+      semesterId: semId,
+      lessons: u.lessons.map((l) => ({
+        ...l,
+        semesterId: l.semesterId ?? semId,
+        topics: l.topics.map((t) => ({
+          ...t,
+          semesterId: t.semesterId ?? semId,
+        })),
+      })),
+    };
+  });
+
+  const existingUnitIds = new Set(taggedExistingUnits.map((u) => u.id));
+  const sem2Seed = INITIAL_SEMESTERS.find((s) => s.id === 'sem2');
+  const mergedUnits = [...taggedExistingUnits];
+  if (sem2Seed) {
+    for (const u of sem2Seed.units) {
+      if (!existingUnitIds.has(u.id)) {
+        mergedUnits.push(structuredClone(u));
+      }
+    }
+  }
+
+  const sem1Seed = INITIAL_SEMESTERS.find((s) => s.id === 'sem1')!;
+  const sem1Units = mergedUnits.filter((u) => u.semesterId === 'sem1');
+  const sem2Units = mergedUnits.filter((u) => u.semesterId === 'sem2');
+  const rebuiltSemesters = [
+    {
+      ...structuredClone(sem1Seed),
+      ...(Array.isArray(curriculum.semesters) ? curriculum.semesters.find((s) => s.id === 'sem1') : {}),
+      units: sem1Units,
+    },
+    ...(sem2Seed
+      ? [
+          {
+            ...structuredClone(sem2Seed),
+            ...(Array.isArray(curriculum.semesters) ? curriculum.semesters.find((s) => s.id === 'sem2') : {}),
+            units: sem2Units,
+          },
+        ]
+      : []),
+  ];
+
+  curriculum = {
+    ...curriculum,
+    semester: 'الفصلان الدراسيان الأول والثاني',
+    title: 'التاريخ الوطني — الصف الثاني الثانوي (العام الدراسي الكامل 2026–2027)',
+    semesters: rebuiltSemesters,
+    units: mergedUnits,
+  };
+
+  // Preserve ALL existing Semester 1 questions and tag missing semesterId; append missing Semester 2 questions
+  const unitSemMap = new Map<string, 'sem1' | 'sem2'>();
+  for (const u of mergedUnits) unitSemMap.set(u.id, u.semesterId);
+
+  const mergedQuestions: Question[] = parsed.questions.map((q) => ({
+    ...q,
+    semesterId: q.semesterId ?? unitSemMap.get(q.unitId) ?? (q.unitId.startsWith('s2-') ? 'sem2' : 'sem1'),
+  }));
+  const existingQIds = new Set(mergedQuestions.map((q) => q.id));
+  for (const q of ALL_SEMESTER_2_QUESTIONS) {
+    if (!existingQIds.has(q.id)) {
+      mergedQuestions.push(structuredClone(q));
+    }
+  }
+
+  // Merge missing conflicts & exam templates without overwriting existing ones
+  const existingConflicts: SourceConflict[] = (parsed.conflicts ?? []).map((c) => ({
+    ...c,
+    semesterId: c.semesterId ?? (c.lessonId?.startsWith('s2-') ? 'sem2' : 'sem1'),
+  }));
+  const conflictIdSet = new Set(existingConflicts.map((c) => c.id));
+  for (const seedC of INITIAL_CONFLICTS) {
+    if (!conflictIdSet.has(seedC.id)) {
+      existingConflicts.push(structuredClone(seedC));
+    }
+  }
+
+  const existingTemplates: ExamTemplate[] = (parsed.examTemplates ?? []).map((t) => ({
+    ...t,
+    semesterId: t.semesterId ?? (t.config.examType === 'full_year' ? 'all' : t.config.semesterId ?? 'sem1'),
+  }));
+  const templateIdSet = new Set(existingTemplates.map((t) => t.id));
+  for (const seedTpl of INITIAL_EXAM_TEMPLATES) {
+    if (!templateIdSet.has(seedTpl.id)) {
+      existingTemplates.push(structuredClone(seedTpl));
+    }
+  }
+
+  // Tag existing attempts, study states, sessions, and exams with semesterId
+  const attempts: QuestionAttempt[] = (parsed.attempts ?? []).map((a) => ({
+    ...a,
+    semesterId: a.semesterId ?? unitSemMap.get(a.unitId) ?? 'sem1',
+  }));
+  const topicStudyStates: TopicStudyStateRecord[] = (Array.isArray(parsed.topicStudyStates) ? parsed.topicStudyStates : []).map((s) => ({
+    ...s,
+    semesterId: s.semesterId ?? unitSemMap.get(s.unitId) ?? 'sem1',
+  }));
+  const practiceSessions: PracticeSession[] = (parsed.practiceSessions ?? []).map((ps) => ({
+    ...ps,
+    semesterId: ps.semesterId ?? (ps.unitId ? unitSemMap.get(ps.unitId) : undefined) ?? 'sem1',
+  }));
+  const examAttempts: ExamAttempt[] = (parsed.examAttempts ?? []).map((ea) => ({
+    ...ea,
+    semesterId:
+      ea.semesterId ??
+      (ea.examType === 'full_year'
+        ? 'all'
+        : ea.config?.semesterId ?? (ea.config?.unitIds?.[0] ? unitSemMap.get(ea.config.unitIds[0]) : 'sem1')),
+  }));
 
   // Upgrade demo student neutral display name
   const users: StoredUser[] = (parsed.users ?? []).map((u) =>
@@ -103,15 +244,15 @@ export function migrateStore(raw: Record<string, unknown>): DataStoreSchema | nu
     users,
     sessions: validSessions,
     curriculum,
-    sources: cleanedSources,
-    conflicts: parsed.conflicts ?? [],
-    questions: parsed.questions,
-    attempts: parsed.attempts ?? [],
-    practiceSessions: parsed.practiceSessions ?? [],
-    topicStudyStates: Array.isArray(parsed.topicStudyStates) ? parsed.topicStudyStates : [],
+    sources: existingSources,
+    conflicts: existingConflicts,
+    questions: mergedQuestions,
+    attempts,
+    practiceSessions,
+    topicStudyStates,
     bookmarks: parsed.bookmarks ?? [],
-    examTemplates: parsed.examTemplates ?? [],
-    examAttempts: parsed.examAttempts ?? [],
+    examTemplates: existingTemplates,
+    examAttempts,
     learningEvents: cleanedEvents,
     auditLogs: parsed.auditLogs ?? [],
     settings: parsed.settings ?? {},

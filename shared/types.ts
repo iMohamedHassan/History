@@ -1,3 +1,5 @@
+export type SemesterId = 'sem1' | 'sem2';
+
 export type QuestionType =
   | 'mcq'
   | 'true_false'
@@ -37,6 +39,7 @@ export type AnswerProvenance =
   | 'user_pdf_answer_key_p18'
   | 'derived_from_user_pdf_text'
   | 'moe_printed_key'
+  | 'derived_from_moe_student_book'
   | 'generated_suggestion_rubric'
   | 'human_verified';
 
@@ -66,6 +69,7 @@ export interface RubricCriterion {
 export interface Question {
   id: string;
   curriculumId: string;
+  semesterId: SemesterId;
   unitId: string;
   lessonId: string;
   topicId: string;
@@ -96,6 +100,7 @@ export interface Question {
   verificationStatus: VerificationStatus;
   publicationStatus: PublicationStatus;
   isOriginalUserPdf?: boolean;
+  isOfficialTextbookQuestion?: boolean;
   needsReviewReason?: string;
   createdAt: string;
   updatedAt: string;
@@ -104,6 +109,7 @@ export interface Question {
 export interface PublicQuestion {
   id: string;
   curriculumId: string;
+  semesterId: SemesterId;
   unitId: string;
   lessonId: string;
   topicId: string;
@@ -124,6 +130,7 @@ export interface PublicQuestion {
   verificationStatus: VerificationStatus;
   publicationStatus: PublicationStatus;
   isOriginalUserPdf?: boolean;
+  isOfficialTextbookQuestion?: boolean;
   userStatus?: {
     answered: boolean;
     lastCorrect: boolean | null;
@@ -177,6 +184,7 @@ export interface LessonComparisonTable {
 
 export interface Topic {
   id: string;
+  semesterId: SemesterId;
   lessonId: string;
   order?: number;
   title: string;
@@ -200,6 +208,7 @@ export interface Topic {
 
 export interface Lesson {
   id: string;
+  semesterId: SemesterId;
   unitId: string;
   order: number;
   title: string;
@@ -216,11 +225,25 @@ export interface Lesson {
 export interface Unit {
   id: string;
   curriculumId: string;
+  semesterId: SemesterId;
   order: number;
   title: string;
   description: string;
   lessons: Lesson[];
   published: boolean;
+}
+
+export interface Semester {
+  id: SemesterId;
+  order: number;
+  title: string;
+  shortTitle: string;
+  subtitle: string;
+  officialPartLabel: string;
+  sourceDocumentId: string;
+  totalSourcePages: number;
+  published: boolean;
+  units: Unit[];
 }
 
 export interface Curriculum {
@@ -232,6 +255,7 @@ export interface Curriculum {
   semester: string;
   subject: string;
   title: string;
+  semesters: Semester[];
   units: Unit[];
 }
 
@@ -239,7 +263,7 @@ export type SourceDocStatus = 'processed' | 'partially_processed' | 'awaiting_up
 
 export interface SourcePageManifest {
   pageNumber: number;
-  status: 'processed' | 'unreadable' | 'awaiting_upload';
+  status: 'processed' | 'unreadable' | 'awaiting_upload' | 'intentionally_excluded';
   contentSummary: string;
   linkedLessonIds: string[];
   extractedQuestionCount: number;
@@ -248,6 +272,7 @@ export interface SourcePageManifest {
 
 export interface SourceDocument {
   id: string;
+  semesterId: SemesterId | 'all';
   filename: string;
   title: string;
   documentType: 'official_student_book' | 'official_assessment_book' | 'user_supplementary' | 'handoff_guide';
@@ -255,6 +280,7 @@ export interface SourceDocument {
   totalPages: number;
   processedPages: number;
   unreadablePages: number[];
+  excludedPages?: number[];
   sourcePriority: number;
   status: SourceDocStatus;
   officialUrl?: string;
@@ -265,6 +291,7 @@ export interface SourceDocument {
 
 export interface SourceConflict {
   id: string;
+  semesterId?: SemesterId | 'all';
   title: string;
   description: string;
   sourceAId: string;
@@ -281,6 +308,7 @@ export interface SourceConflict {
 export interface QuestionAttempt {
   id: string;
   userId: string;
+  semesterId?: SemesterId;
   questionId: string;
   lessonId: string;
   unitId: string;
@@ -331,6 +359,7 @@ export type TopicLearningState =
 
 export interface TopicStudyStateRecord {
   userId: string;
+  semesterId?: SemesterId;
   topicId: string;
   lessonId: string;
   unitId: string;
@@ -340,6 +369,7 @@ export interface TopicStudyStateRecord {
 }
 
 export interface TopicMasteryRecord {
+  semesterId?: SemesterId;
   topicId: string;
   lessonId: string;
   unitId: string;
@@ -381,6 +411,7 @@ export interface PracticeFeedbackResponse {
 export interface PracticeSession {
   id: string;
   userId: string;
+  semesterId?: SemesterId;
   lessonId?: string;
   unitId?: string;
   topicId?: string;
@@ -395,7 +426,9 @@ export interface PracticeSession {
 
 export interface ExamConfig {
   title?: string;
-  examType: 'lesson' | 'unit' | 'semester' | 'custom' | 'revision' | 'analytical';
+  examType: 'lesson' | 'unit' | 'semester' | 'full_year' | 'custom' | 'revision' | 'analytical';
+  semesterId?: SemesterId;
+  semesterIds?: SemesterId[];
   unitIds?: string[];
   lessonIds?: string[];
   topicIds?: string[];
@@ -408,6 +441,7 @@ export interface ExamConfig {
 
 export interface ExamTemplate {
   id: string;
+  semesterId: SemesterId | 'all';
   title: string;
   description: string;
   config: ExamConfig;
@@ -418,6 +452,7 @@ export interface ExamTemplate {
 export interface ExamAttempt {
   id: string;
   userId: string;
+  semesterId?: SemesterId | 'all';
   title: string;
   examType: ExamConfig['examType'];
   config: ExamConfig;
@@ -434,6 +469,7 @@ export interface ExamAttempt {
 
 export interface ExamResultQuestionReview {
   questionId: string;
+  semesterId?: SemesterId;
   unitId: string;
   lessonId: string;
   topicId: string;
@@ -457,7 +493,8 @@ export interface ExamResultSummary {
   essayTotal: number;
   essayAnswered: number;
   objectiveScorePercent: number;
-  byUnit: Array<{ unitId: string; unitTitle: string; total: number; correct: number; percent: number }>;
+  bySemester?: Array<{ semesterId: SemesterId; semesterTitle: string; total: number; correct: number; percent: number }>;
+  byUnit: Array<{ unitId: string; unitTitle: string; semesterId?: SemesterId; total: number; correct: number; percent: number }>;
   byTopic: Array<{ topicId: string; topicTitle: string; total: number; correct: number; percent: number }>;
   byType: Array<{ type: QuestionType; total: number; correct: number; percent: number }>;
   weakLessonIds: string[];
@@ -474,6 +511,7 @@ export interface MistakeItem {
   lessonTitle: string;
   unitTitle: string;
   topicTitle: string;
+  semesterTitle: string;
   explanation: string;
   sourcePageRef: string;
   lastStudentAnswer: unknown;
@@ -502,6 +540,7 @@ export interface LearningActivityEvent {
     | 'lesson_mastered'
     | 'unit_exam_completed'
     | 'semester_exam_completed'
+    | 'full_year_exam_completed'
     | 'revision_session_completed';
   payload: Record<string, unknown>;
   createdAt: string;
@@ -520,11 +559,34 @@ export interface AdminAuditLog {
   createdAt: string;
 }
 
+export interface SemesterProgressSummary {
+  id: SemesterId;
+  order: number;
+  title: string;
+  shortTitle: string;
+  officialPartLabel: string;
+  totalUnits: number;
+  totalLessons: number;
+  completedLessons: number;
+  totalTopics: number;
+  studiedTopics: number;
+  contentCompletedTopics: number;
+  masteredTopics: number;
+  totalQuestions: number;
+  answeredQuestions: number;
+  totalAttempts: number;
+  accuracyPercent: number;
+  completionPercent: number;
+  mistakesOpenCount: number;
+}
+
 export interface DashboardSummary {
   user: UserProfile;
   curriculumTitle: string;
+  academicYear: string;
   totalQuestions: number;
   totalOriginalQuestions: number;
+  totalOfficialTextbookQuestions: number;
   totalAdditionalQuestions: number;
   totalAssessmentQuestions: number;
   totalTopicsCount: number;
@@ -539,7 +601,10 @@ export interface DashboardSummary {
   mistakesOpenCount: number;
   bookmarksCount: number;
   dueRevisionCount: number;
+  bySemester: SemesterProgressSummary[];
   lastStudied: {
+    semesterId: SemesterId;
+    semesterTitle: string;
     lessonId: string;
     lessonTitle: string;
     topicId: string;
@@ -551,6 +616,8 @@ export interface DashboardSummary {
   } | null;
   units: Array<{
     id: string;
+    semesterId: SemesterId;
+    semesterTitle: string;
     order: number;
     title: string;
     totalLessons: number;
@@ -563,6 +630,8 @@ export interface DashboardSummary {
     accuracyPercent: number;
   }>;
   lessonsInProgress: Array<{
+    semesterId: SemesterId;
+    semesterTitle: string;
     lessonId: string;
     unitId: string;
     title: string;
@@ -574,6 +643,8 @@ export interface DashboardSummary {
     masteryState: string;
   }>;
   weakTopics: Array<{
+    semesterId: SemesterId;
+    semesterTitle: string;
     topicId: string;
     topicTitle: string;
     lessonId: string;
@@ -590,6 +661,7 @@ export interface DashboardSummary {
       | 'start_lesson';
     title: string;
     description: string;
+    semesterId?: SemesterId;
     lessonId?: string;
     topicId?: string;
   };
@@ -600,6 +672,7 @@ export interface DashboardSummary {
     answeredCount: number;
     totalCount: number;
     kind: 'topic' | 'practice' | 'exam';
+    semesterId?: SemesterId | 'all';
   }>;
   aiAvailable: boolean;
   storageMode: 'postgres' | 'dev_json' | 'ephemeral_warning';

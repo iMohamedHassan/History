@@ -7,6 +7,7 @@ import { api } from '../lib/api';
 import {
   DIFFICULTY_LABELS,
   QUESTION_TYPE_LABELS,
+  SEMESTER_SHORT_LABELS,
   SKILL_LABELS,
   SOURCE_CLASSIFICATION_LABELS,
 } from '../lib/labels';
@@ -249,6 +250,10 @@ export function PracticeView({
         {/* Clean Metadata Strip (Zero static pills — dot-separated) */}
         <div className="flex flex-wrap items-center justify-between gap-2 pb-4 mb-5 border-b border-slate-100 dark:border-slate-800">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 dark:text-slate-400">
+            <span className="font-semibold text-[#b5652b] dark:text-[#e59862]">
+              {SEMESTER_SHORT_LABELS[currentQuestion.semesterId] ?? currentQuestion.semesterId}
+            </span>
+            <span aria-hidden="true">·</span>
             <span className="font-semibold text-[#134e5e] dark:text-[#7ac2d4]">
               {QUESTION_TYPE_LABELS[currentQuestion.type]}
             </span>

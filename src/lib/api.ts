@@ -12,6 +12,9 @@ import type {
   PracticeSession,
   PublicQuestion,
   Question,
+  Semester,
+  SemesterId,
+  SemesterProgressSummary,
   SourceConflict,
   SourceDocument,
   Topic,
@@ -89,7 +92,8 @@ export interface AuthConfigResponse {
 }
 
 export interface LessonDetailResponse {
-  unit: { id: string; order: number; title: string };
+  semester: { id: SemesterId; title: string };
+  unit: { id: string; order: number; title: string; semesterId: SemesterId };
   lesson: Omit<Lesson, 'topics'> & {
     topics: Array<Topic & { questionCount: number; mastery: TopicMasteryRecord }>;
   };
@@ -104,6 +108,7 @@ export interface LessonDetailResponse {
   stats: {
     totalQuestions: number;
     originalQuestions: number;
+    officialTextbookQuestions?: number;
     additionalQuestions: number;
     answeredUnique: number;
     contentCompletedTopics: number;
@@ -116,8 +121,9 @@ export interface LessonDetailResponse {
 }
 
 export interface TopicDetailResponse {
-  unit: { id: string; order: number; title: string };
-  lesson: { id: string; order: number; title: string; sourcePages: string };
+  semester: { id: SemesterId; title: string };
+  unit: { id: string; order: number; title: string; semesterId: SemesterId };
+  lesson: { id: string; order: number; title: string; sourcePages: string; semesterId: SemesterId };
   topic: Topic;
   topicIndex: number;
   totalTopicsInLesson: number;
@@ -131,6 +137,7 @@ export interface TopicDetailResponse {
 
 export interface EnrichedCurriculumTopic {
   id: string;
+  semesterId: SemesterId;
   lessonId: string;
   order: number;
   title: string;
@@ -142,29 +149,48 @@ export interface EnrichedCurriculumTopic {
   questionCount: number;
 }
 
-export interface EnrichedCurriculum extends Omit<Curriculum, 'units'> {
-  units: Array<
-    Omit<Curriculum['units'][number], 'lessons'> & {
-      lessons: Array<
-        Omit<Lesson, 'topics'> & {
-          topics: EnrichedCurriculumTopic[];
-          estimatedMinutes: number;
-          questionCount: number;
-          originalQuestionCount: number;
-          answeredCount: number;
-          accuracyPercent: number;
-          studiedTopicsCount: number;
-          contentCompletedTopicsCount: number;
-          masteredTopicsCount: number;
-          totalTopicsCount: number;
-          completionState: 'mastered' | 'in_progress' | 'not_started';
-        }
-      >;
-    }
-  >;
+export type EnrichedCurriculumLesson = Omit<Lesson, 'topics'> & {
+  topics: EnrichedCurriculumTopic[];
+  estimatedMinutes: number;
+  questionCount: number;
+  originalQuestionCount: number;
+  officialTextbookQuestionCount?: number;
+  answeredCount: number;
+  accuracyPercent: number;
+  studiedTopicsCount: number;
+  contentCompletedTopicsCount: number;
+  masteredTopicsCount: number;
+  totalTopicsCount: number;
+  completionState: 'mastered' | 'in_progress' | 'not_started';
+};
+
+export type EnrichedCurriculumUnit = Omit<Curriculum['units'][number], 'lessons'> & {
+  lessons: EnrichedCurriculumLesson[];
+};
+
+export type EnrichedCurriculumSemester = Omit<Semester, 'units'> & {
+  units: EnrichedCurriculumUnit[];
+  stats: {
+    totalUnits: number;
+    totalLessons: number;
+    completedLessons: number;
+    totalTopics: number;
+    studiedTopics: number;
+    contentCompletedTopics: number;
+    masteredTopics: number;
+    totalQuestions: number;
+    answeredQuestions: number;
+    completionPercent: number;
+  };
+};
+
+export interface EnrichedCurriculum extends Omit<Curriculum, 'units' | 'semesters'> {
+  semesters: EnrichedCurriculumSemester[];
+  units: EnrichedCurriculumUnit[];
 }
 
 export interface ProgressResponse {
+  semesterId: SemesterId | 'all';
   totalAttempts: number;
   objectiveAttempts: number;
   hintedAttempts: number;
@@ -173,8 +199,11 @@ export interface ProgressResponse {
   studiedTopics: number;
   contentCompletedTopics: number;
   masteredTopics: number;
+  bySemester: SemesterProgressSummary[];
   byUnit: Array<{
     unitId: string;
+    semesterId?: SemesterId;
+    semesterTitle?: string;
     title: string;
     attempts: number;
     correct: number;
@@ -183,6 +212,7 @@ export interface ProgressResponse {
   }>;
   byLesson: Array<{
     lessonId: string;
+    semesterId?: SemesterId;
     unitId: string;
     unitOrder: number;
     title: string;
@@ -201,6 +231,8 @@ export interface ProgressResponse {
     accuracyPercent: number;
   }>;
   strongTopics: Array<{
+    semesterId?: SemesterId;
+    semesterTitle?: string;
     topicId: string;
     topicTitle: string;
     lessonId: string;
@@ -208,6 +240,8 @@ export interface ProgressResponse {
     mastery: TopicMasteryRecord;
   }>;
   weakTopics: Array<{
+    semesterId?: SemesterId;
+    semesterTitle?: string;
     topicId: string;
     topicTitle: string;
     lessonId: string;
@@ -221,6 +255,7 @@ export interface AdminOverviewResponse {
   importReport: {
     totalSources: number;
     processedSources: number;
+    partiallyProcessedSources?: number;
     awaitingUploadSources: number;
     totalUnits: number;
     totalLessons: number;
@@ -228,6 +263,7 @@ export interface AdminOverviewResponse {
     unpublishedTopicsCount: number;
     totalOriginalQuestions: number;
     targetOriginalQuestions: number;
+    totalOfficialTextbookQuestions: number;
     totalAdditionalQuestions: number;
     totalAssessmentQuestions: number;
     totalPublished: number;
@@ -237,7 +273,20 @@ export interface AdminOverviewResponse {
     conflictFlaggedCount: number;
     openConflictsCount: number;
     duplicateWarnings: Array<{ q1: string; q2: string; similarity: number; promptPreview: string }>;
+    bySemester?: Array<{
+      id: SemesterId;
+      title: string;
+      totalUnits: number;
+      totalLessons: number;
+      totalTopics: number;
+      totalQuestions: number;
+      originalQuestions: number;
+      officialTextbookQuestions: number;
+      additionalQuestions: number;
+      assessmentQuestions: number;
+    }>;
     byLesson: Array<{
+      semesterId?: SemesterId;
       unitId: string;
       unitOrder: number;
       lessonId: string;
@@ -245,6 +294,7 @@ export interface AdminOverviewResponse {
       topicsCount: number;
       published: boolean;
       originalCount: number;
+      officialTextbookCount?: number;
       additionalCount: number;
       assessmentCount: number;
       totalCount: number;
@@ -346,7 +396,10 @@ export const api = {
 
   // Student Experience
   getDashboard: () => request<DashboardSummary>('/dashboard'),
-  getCurriculum: () => request<{ curriculum: EnrichedCurriculum }>('/curriculum'),
+  getCurriculum: (semesterId?: SemesterId) =>
+    request<{ curriculum: EnrichedCurriculum }>(
+      semesterId ? `/curriculum?semesterId=${encodeURIComponent(semesterId)}` : '/curriculum'
+    ),
   getLesson: (lessonId: string) => request<LessonDetailResponse>(`/lessons/${encodeURIComponent(lessonId)}`),
 
   getTopic: (topicId: string) => request<TopicDetailResponse>(`/topics/${encodeURIComponent(topicId)}`),
@@ -374,6 +427,7 @@ export const api = {
   getHint: (id: string) => request<{ hint: string; questionId: string }>(`/questions/${encodeURIComponent(id)}/hint`),
 
   createPracticeSession: (body: {
+    semesterId?: SemesterId;
     lessonId?: string;
     unitId?: string;
     topicId?: string;
@@ -410,11 +464,15 @@ export const api = {
       body: JSON.stringify({ questionId, studentAnswer }),
     }),
 
-  getMistakes: () =>
-    request<{ openCount: number; clearedCount: number; items: MistakeItem[] }>('/mistakes'),
+  getMistakes: (semesterId?: SemesterId) =>
+    request<{ openCount: number; clearedCount: number; items: MistakeItem[] }>(
+      semesterId ? `/mistakes?semesterId=${encodeURIComponent(semesterId)}` : '/mistakes'
+    ),
 
-  getBookmarks: () =>
-    request<{ items: Array<{ createdAt: string; question: PublicQuestion }> }>('/bookmarks'),
+  getBookmarks: (semesterId?: SemesterId) =>
+    request<{ items: Array<{ createdAt: string; question: PublicQuestion }> }>(
+      semesterId ? `/bookmarks?semesterId=${encodeURIComponent(semesterId)}` : '/bookmarks'
+    ),
 
   toggleBookmark: (questionId: string) =>
     request<{ questionId: string; bookmarked: boolean }>('/bookmarks/toggle', {
@@ -423,11 +481,15 @@ export const api = {
     }),
 
   // Exams
-  getExamTemplates: () => request<{ templates: ExamTemplate[] }>('/exams/templates'),
+  getExamTemplates: (semesterId?: SemesterId | 'all') =>
+    request<{ templates: ExamTemplate[] }>(
+      semesterId ? `/exams/templates?semesterId=${encodeURIComponent(semesterId)}` : '/exams/templates'
+    ),
   getExamAttempts: () =>
     request<{
       attempts: Array<{
         id: string;
+        semesterId?: SemesterId | 'all';
         title: string;
         examType: ExamConfig['examType'];
         questionCount: number;
@@ -467,7 +529,10 @@ export const api = {
     }),
 
   // Progress & Settings
-  getProgress: () => request<ProgressResponse>('/progress'),
+  getProgress: (semesterId?: SemesterId) =>
+    request<ProgressResponse>(
+      semesterId ? `/progress?semesterId=${encodeURIComponent(semesterId)}` : '/progress'
+    ),
   getSettings: () =>
     request<{
       settings: { theme: 'light' | 'dark'; fontScale: number; highContrast: boolean };
@@ -481,7 +546,12 @@ export const api = {
 
   // Admin
   adminOverview: () => request<AdminOverviewResponse>('/admin/overview', {}, 'admin'),
-  adminCurriculum: () => request<{ curriculum: Curriculum }>('/admin/curriculum', {}, 'admin'),
+  adminCurriculum: (semesterId?: SemesterId) =>
+    request<{ curriculum: Curriculum }>(
+      semesterId ? `/admin/curriculum?semesterId=${encodeURIComponent(semesterId)}` : '/admin/curriculum',
+      {},
+      'admin'
+    ),
   adminUpdateLesson: (lessonId: string, patch: Partial<Lesson>) =>
     request<{ lesson: Lesson }>(
       `/admin/lessons/${encodeURIComponent(lessonId)}`,
@@ -547,8 +617,9 @@ export const api = {
   adminAuditLogs: () => request<{ logs: AdminAuditLog[] }>('/admin/audit-logs', {}, 'admin'),
   adminLearningEvents: () =>
     request<{ events: LearningActivityEvent[] }>('/admin/learning-events', {}, 'admin'),
-  adminExportFile: async (format: 'json' | 'csv') => {
-    const res = await fetch(`${API_BASE}/admin/export/questions.${format}`, {
+  adminExportFile: async (format: 'json' | 'csv', semesterId?: SemesterId) => {
+    const qs = semesterId ? `?semesterId=${encodeURIComponent(semesterId)}` : '';
+    const res = await fetch(`${API_BASE}/admin/export/questions.${format}${qs}`, {
       headers: adminToken ? { Authorization: `Bearer ${adminToken}` } : {},
     });
     if (!res.ok) throw new ApiError('تعذر تصدير الملف.', res.status);
@@ -556,7 +627,7 @@ export const api = {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `national-history-questions.${format}`;
+    a.download = `national-history-questions${semesterId ? `-${semesterId}` : ''}.${format}`;
     a.click();
     URL.revokeObjectURL(url);
   },

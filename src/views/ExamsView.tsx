@@ -1,13 +1,16 @@
 import { AlertCircle, CheckCircle2, Clock, Flag, PlayCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import type { ExamAttempt, ExamConfig, ExamTemplate, PublicQuestion, QuestionType } from '../../shared/types';
+import type { ExamAttempt, ExamConfig, ExamTemplate, PublicQuestion, QuestionType, SemesterId } from '../../shared/types';
 import { QuestionRenderer, type StudentAnswerValue } from '../components/QuestionRenderer';
 import { api, type EnrichedCurriculum } from '../lib/api';
 import {
+  EXAM_TYPE_LABELS,
   formatAnswerForDisplay,
   formatDateAr,
   formatSecondsClock,
   QUESTION_TYPE_LABELS,
+  SEMESTER_LABELS,
+  SEMESTER_SHORT_LABELS,
 } from '../lib/labels';
 
 interface ExamsViewProps {
@@ -21,6 +24,7 @@ interface ExamsViewProps {
 
 type AttemptSummary = {
   id: string;
+  semesterId?: SemesterId | 'all';
   title: string;
   examType: ExamConfig['examType'];
   questionCount: number;
@@ -53,7 +57,9 @@ export function ExamsView({
   const [secondsLeft, setSecondsLeft] = useState(0);
   const [submitting, setSubmitting] = useState(false);
 
-  // Custom builder state
+  // Custom builder & lobby filter state
+  const [templateFilter, setTemplateFilter] = useState<'all' | 'sem1' | 'sem2' | 'full_year'>('all');
+  const [customScope, setCustomScope] = useState<'full_year' | 'sem1' | 'sem2'>('sem1');
   const [customUnitId, setCustomUnitId] = useState('');
   const [customCount, setCustomCount] = useState(12);
   const [customDuration, setCustomDuration] = useState(20);
@@ -220,6 +226,28 @@ export function ExamsView({
             <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">خارج الدرجة الموضوعية</div>
           </div>
         </section>
+
+        {/* Semester Breakdown (for full-year or multi-semester exams) */}
+        {r.bySemester && r.bySemester.length > 0 && (
+          <section className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {r.bySemester.map((sb) => (
+              <div
+                key={sb.semesterId}
+                className="bg-white dark:bg-[#141e22] rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-2"
+              >
+                <div className="flex items-center justify-between text-sm">
+                  <span className="font-display font-bold text-slate-900 dark:text-white">{sb.semesterTitle}</span>
+                  <span className="font-mono font-bold tabular-nums text-[#134e5e] dark:text-[#7ac2d4]">
+                    {sb.correct}/{sb.total} ({sb.percent}%)
+                  </span>
+                </div>
+                <div className="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                  <div className="h-full bg-[#134e5e] dark:bg-[#5eaec2]" style={{ width: `${sb.percent}%` }} />
+                </div>
+              </div>
+            ))}
+          </section>
+        )}
 
         {/* Unit & Type Breakdown */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -640,37 +668,69 @@ export function ExamsView({
         </div>
       )}
 
+      {/* Semester Filter Tabs for Templates */}
+      <nav aria-label="تصفية نماذج الاختبارات" className="flex flex-wrap items-center gap-5 border-b border-slate-200 dark:border-slate-800 text-sm">
+        {[
+          { key: 'all' as const, label: 'جميع الاختبارات' },
+          { key: 'full_year' as const, label: 'العام الدراسي الشامل' },
+          { key: 'sem1' as const, label: 'الفصل الدراسي الأول' },
+          { key: 'sem2' as const, label: 'الفصل الدراسي الثاني' },
+        ].map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            onClick={() => setTemplateFilter(t.key)}
+            className={`pb-3 border-b-2 font-medium whitespace-nowrap transition-colors ${
+              templateFilter === t.key
+                ? 'border-[#134e5e] text-[#134e5e] dark:border-[#5eaec2] dark:text-white'
+                : 'border-transparent text-slate-500 hover:text-slate-900 dark:text-slate-400'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </nav>
+
       {/* Templates Grid */}
       <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {loading ? (
           <div className="col-span-full py-8 text-center text-sm text-slate-500">جارٍ تحميل نماذج الاختبارات...</div>
         ) : (
-          templates.map((tpl) => (
-            <div
-              key={tpl.id}
-              className="bg-white dark:bg-[#141e22] rounded-2xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col justify-between gap-4"
-            >
-              <div className="space-y-2">
-                <h2 className="font-display font-bold text-lg text-slate-900 dark:text-white leading-snug">
-                  {tpl.title}
-                </h2>
-                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                  {tpl.description}
-                </p>
-                <div className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-                  {tpl.config.questionCount} سؤالاً · {tpl.config.durationMinutes} دقيقة
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => handleStartExam({ ...tpl.config, title: tpl.title })}
-                className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-[#134e5e] hover:bg-[#0e3d4a] text-white text-sm font-semibold transition-colors"
+          templates
+            .filter((tpl) => {
+              if (templateFilter === 'all') return true;
+              if (templateFilter === 'full_year') return tpl.config.examType === 'full_year' || tpl.semesterId === 'all';
+              return tpl.semesterId === templateFilter;
+            })
+            .map((tpl) => (
+              <div
+                key={tpl.id}
+                className="bg-white dark:bg-[#141e22] rounded-2xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col justify-between gap-4"
               >
-                <PlayCircle className="w-4 h-4" />
-                <span>ابدأ الاختبار</span>
-              </button>
-            </div>
-          ))
+                <div className="space-y-2">
+                  <div className="text-xs font-semibold text-[#b5652b] dark:text-[#e59862]">
+                    {SEMESTER_LABELS[tpl.semesterId] ?? tpl.semesterId} · {EXAM_TYPE_LABELS[tpl.config.examType] ?? tpl.config.examType}
+                  </div>
+                  <h2 className="font-display font-bold text-lg text-slate-900 dark:text-white leading-snug">
+                    {tpl.title}
+                  </h2>
+                  <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                    {tpl.description}
+                  </p>
+                  <div className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                    {tpl.config.questionCount} سؤالاً · {tpl.config.durationMinutes} دقيقة
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleStartExam({ ...tpl.config, title: tpl.title })}
+                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-[#134e5e] hover:bg-[#0e3d4a] text-white text-sm font-semibold transition-colors"
+                >
+                  <PlayCircle className="w-4 h-4" />
+                  <span>ابدأ الاختبار</span>
+                </button>
+              </div>
+            ))
         )}
       </section>
 
@@ -679,22 +739,44 @@ export function ExamsView({
         <h2 className="font-display font-bold text-xl text-slate-900 dark:text-white">
           بناء اختبار مخصص
         </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-sm">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 text-sm">
+          <div>
+            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+              الفصل الدراسي
+            </label>
+            <select
+              value={customScope}
+              onChange={(e) => {
+                setCustomScope(e.target.value as 'full_year' | 'sem1' | 'sem2');
+                setCustomUnitId('');
+              }}
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-[#0f171a] text-slate-900 dark:text-white"
+            >
+              <option value="sem1">الفصل الدراسي الأول</option>
+              <option value="sem2">الفصل الدراسي الثاني</option>
+              <option value="full_year">العام الدراسي كله (متوازن)</option>
+            </select>
+          </div>
           <div>
             <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
               نطاق الوحدات
             </label>
             <select
               value={customUnitId}
+              disabled={customScope === 'full_year'}
               onChange={(e) => setCustomUnitId(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-[#0f171a] text-slate-900 dark:text-white"
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-[#0f171a] text-slate-900 dark:text-white disabled:opacity-50"
             >
-              <option value="">جميع الوحدات الثلاث (متوازن)</option>
-              {curriculum.units.map((u) => (
-                <option key={u.id} value={u.id}>
-                  الوحدة {u.order}: {u.title}
-                </option>
-              ))}
+              <option value="">
+                {customScope === 'full_year' ? 'جميع وحدات الفصلين (متوازن)' : 'جميع وحدات الفصل (متوازن)'}
+              </option>
+              {curriculum.units
+                .filter((u) => customScope === 'full_year' || u.semesterId === customScope)
+                .map((u) => (
+                  <option key={u.id} value={u.id}>
+                    الوحدة {u.order}: {u.title}
+                  </option>
+                ))}
             </select>
           </div>
           <div>
@@ -706,7 +788,7 @@ export function ExamsView({
               onChange={(e) => setCustomCount(Number(e.target.value))}
               className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-[#0f171a] text-slate-900 dark:text-white"
             >
-              <option value={9}>9 أسئلة (سريع)</option>
+              <option value={10}>10 أسئلة (سريع)</option>
               <option value={12}>12 سؤالاً</option>
               <option value={18}>18 سؤالاً</option>
               <option value={30}>30 سؤالاً (شامل)</option>
@@ -741,16 +823,30 @@ export function ExamsView({
         </div>
         <button
           type="button"
-          onClick={() =>
-            handleStartExam({
-              title: customUnitId ? 'اختبار وحدة مخصص' : 'اختبار مخصص شامل',
-              examType: customUnitId ? 'unit' : 'custom',
-              unitIds: customUnitId ? [customUnitId] : undefined,
-              questionCount: customCount,
-              durationMinutes: customDuration,
-              includeEssays,
-            })
-          }
+          onClick={() => {
+            if (customScope === 'full_year') {
+              handleStartExam({
+                title: 'اختبار مخصص للعام الدراسي الشامل',
+                examType: 'full_year',
+                semesterIds: ['sem1', 'sem2'],
+                questionCount: customCount,
+                durationMinutes: customDuration,
+                includeEssays,
+              });
+            } else {
+              handleStartExam({
+                title: customUnitId
+                  ? `اختبار وحدة مخصص (${SEMESTER_SHORT_LABELS[customScope]})`
+                  : `اختبار شامل (${SEMESTER_LABELS[customScope]})`,
+                examType: customUnitId ? 'unit' : 'semester',
+                semesterId: customScope,
+                unitIds: customUnitId ? [customUnitId] : undefined,
+                questionCount: customCount,
+                durationMinutes: customDuration,
+                includeEssays,
+              });
+            }
+          }}
           className="px-5 py-2.5 rounded-xl bg-[#b5652b] hover:bg-[#964f1d] text-white text-sm font-semibold"
         >
           إنشاء وبدء الاختبار المخصص
@@ -771,6 +867,7 @@ export function ExamsView({
                     {att.title}
                   </div>
                   <div className="text-xs text-slate-500 dark:text-slate-400">
+                    {att.semesterId ? `${SEMESTER_SHORT_LABELS[att.semesterId] ?? ''} · ` : ''}
                     {att.status === 'submitted' ? 'مُسلَّم' : 'قيد التنفيذ'} · {formatDateAr(att.startedAt)} ·{' '}
                     <span className="font-mono tabular-nums">{att.answeredCount}/{att.questionCount}</span>
                   </div>

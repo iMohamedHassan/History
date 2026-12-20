@@ -76,25 +76,25 @@ export function AuthView({ config, theme, onToggleTheme, onAuthenticated }: Auth
           {/* Calm Academic Editorial Intro */}
           <div className="lg:col-span-6 space-y-5">
             <div className="inline-block border-r-2 border-[#b5652b] pr-3 text-xs font-semibold text-[#964f1d] dark:text-[#e59862]">
-              البكالوريا المصرية · الصف الثاني الثانوي · الفصل الدراسي الأول
+              البكالوريا المصرية · الصف الثاني الثانوي · الفصلان الأول والثاني
             </div>
             <h1 className="text-3xl sm:text-4xl font-display font-bold leading-tight text-slate-900 dark:text-white">
               ادرس التاريخ الوطني درساً بدرس، ثم أتقن كل موضوع بالتطبيق
             </h1>
             <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-prose">
-              منصة تعليمية مستقلة منظَّمة وفق التسلسل الدراسي: الوحدة، ثم الدرس، ثم شرح كل موضوع بوضوح مع المفاهيم والتواريخ والمقارنات، تليها أسئلة متدرجة واختبارات ومراجعة ذكية للأخطاء.
+              منصة تعليمية مستقلة تغطي العام الدراسي كاملاً (الفصل الأول والفصل الثاني) وفق التسلسل: الوحدة، ثم الدرس، ثم شرح كل موضوع بوضوح مع المفاهيم والتواريخ والمقارنات، تليها أسئلة متدرجة واختبارات ومراجعة للأخطاء.
             </p>
             <div className="grid grid-cols-3 gap-4 pt-2 border-t border-slate-200 dark:border-slate-800 max-w-md">
               <div>
-                <div className="text-xl font-bold font-mono tabular-nums text-[#134e5e] dark:text-[#5eaec2]">3</div>
-                <div className="text-xs text-slate-500 dark:text-slate-400">وحدات دراسية</div>
+                <div className="text-xl font-bold font-mono tabular-nums text-[#134e5e] dark:text-[#5eaec2]">6</div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">وحدات في فصلين</div>
               </div>
               <div>
-                <div className="text-xl font-bold font-mono tabular-nums text-[#134e5e] dark:text-[#5eaec2]">12</div>
+                <div className="text-xl font-bold font-mono tabular-nums text-[#134e5e] dark:text-[#5eaec2]">24</div>
                 <div className="text-xs text-slate-500 dark:text-slate-400">درساً منظماً</div>
               </div>
               <div>
-                <div className="text-xl font-bold font-mono tabular-nums text-[#134e5e] dark:text-[#5eaec2]">31</div>
+                <div className="text-xl font-bold font-mono tabular-nums text-[#134e5e] dark:text-[#5eaec2]">67</div>
                 <div className="text-xs text-slate-500 dark:text-slate-400">موضوعاً تعليمياً</div>
               </div>
             </div>

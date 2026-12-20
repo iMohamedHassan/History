@@ -4,6 +4,7 @@ import type {
   EssayEvaluationResult,
   Question,
   QuestionAttempt,
+  SemesterId,
   TopicLearningState,
   TopicMasteryRecord,
   TopicStudyStateRecord,
@@ -232,8 +233,10 @@ export function computeTopicMastery(
   attempts: QuestionAttempt[],
   questionMap: Map<string, Question>,
   nowMs: number = Date.now(),
-  studyState?: TopicStudyStateRecord
+  studyState?: TopicStudyStateRecord,
+  semesterId?: SemesterId
 ): TopicMasteryRecord {
+  const resolvedSem: SemesterId = semesterId ?? studyState?.semesterId ?? (unitId.startsWith('s2-') ? 'sem2' : 'sem1');
   const objectiveAttempts = attempts
     .filter((a) => a.topicId === topicId && a.isCorrect !== null)
     .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
@@ -249,6 +252,7 @@ export function computeTopicMastery(
         ? 'studying'
         : 'not_started';
     return {
+      semesterId: resolvedSem,
       topicId,
       lessonId,
       unitId,
@@ -342,6 +346,7 @@ export function computeTopicMastery(
   const nextReviewAt = new Date(nowMs + intervalDays * 24 * 60 * 60 * 1000).toISOString();
 
   return {
+    semesterId: resolvedSem,
     topicId,
     lessonId,
     unitId,
@@ -425,6 +430,57 @@ export function selectBalancedExamQuestions(
   }
 
   // Fallback fill if any remaining slots
+  if (selected.length < targetCount) {
+    for (const q of shuffleArray(uniquePool, rng)) {
+      if (!selectedIds.has(q.id)) {
+        selected.push(q);
+        selectedIds.add(q.id);
+        if (selected.length >= targetCount) break;
+      }
+    }
+  }
+
+  return selected;
+}
+
+/**
+ * Select balanced questions across BOTH semesters (and across units inside each semester)
+ * for a full_year exam with zero duplicates and neither semester omitted.
+ */
+export function selectBalancedFullYearExamQuestions(
+  pool: Question[],
+  semesterIds: SemesterId[],
+  targetCount: number,
+  rng: () => number = Math.random
+): Question[] {
+  if (pool.length === 0 || targetCount <= 0) return [];
+  const uniquePool = Array.from(new Map(pool.map((q) => [q.id, q])).values());
+  const activeSems: SemesterId[] =
+    semesterIds.length > 0
+      ? semesterIds
+      : Array.from(new Set(uniquePool.map((q) => q.semesterId)));
+
+  const perSemBase = Math.floor(targetCount / activeSems.length);
+  const remainder = targetCount % activeSems.length;
+
+  const selected: Question[] = [];
+  const selectedIds = new Set<string>();
+
+  for (let i = 0; i < activeSems.length; i++) {
+    const semId = activeSems[i];
+    const semPool = uniquePool.filter((q) => q.semesterId === semId);
+    const semUnits = Array.from(new Set(semPool.map((q) => q.unitId)));
+    const quota = perSemBase + (i < remainder ? 1 : 0);
+    const picks = selectBalancedExamQuestions(semPool, semUnits, quota, rng);
+    for (const p of picks) {
+      if (!selectedIds.has(p.id)) {
+        selected.push(p);
+        selectedIds.add(p.id);
+      }
+    }
+  }
+
+  // If one semester had fewer questions than its quota, fill remaining slots cleanly without duplicates
   if (selected.length < targetCount) {
     for (const q of shuffleArray(uniquePool, rng)) {
       if (!selectedIds.has(q.id)) {

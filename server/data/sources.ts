@@ -21,26 +21,96 @@ const SUPPLEMENTARY_PAGES: SourcePageManifest[] = [
   { pageNumber: 18, status: 'processed', contentSummary: 'ملحق: نموذج الإجابات المختصر لجميع الدروس (اختيار من متعدد، صح/خطأ، أكمل)', linkedLessonIds: [], extractedQuestionCount: 0 },
 ];
 
+const PART1_REVIEWED_PAGES: SourcePageManifest[] = [
+  { pageNumber: 1, status: 'processed', contentSummary: 'غلاف كتاب الطالب الرسمي — الجزء الأول (الفصل الدراسي الأول 2026–2027)', linkedLessonIds: [], extractedQuestionCount: 0 },
+  { pageNumber: 5, status: 'processed', contentSummary: 'فهرس الكتاب — بداية عرض الوحدات', linkedLessonIds: [], extractedQuestionCount: 0 },
+  { pageNumber: 6, status: 'processed', contentSummary: 'فهرس الوحدات الثلاث والدروس الاثني عشر (مطابق للفصل الدراسي الأول)', linkedLessonIds: ['u1-l1', 'u1-l2', 'u1-l3', 'u1-l4', 'u2-l1', 'u2-l2', 'u2-l3', 'u2-l4'], extractedQuestionCount: 0 },
+  { pageNumber: 7, status: 'processed', contentSummary: 'استكمال الفهرس — دروس الوحدة الثالثة (1–4)', linkedLessonIds: ['u3-l1', 'u3-l2', 'u3-l3', 'u3-l4'], extractedQuestionCount: 0 },
+];
+
+function buildPart2Manifest(): SourcePageManifest[] {
+  const pages: SourcePageManifest[] = [];
+  for (let p = 1; p <= 114; p++) {
+    if (p === 1) {
+      pages.push({ pageNumber: p, status: 'intentionally_excluded', contentSummary: 'غلاف كتاب الطالب الرسمي — الجزء الثاني', linkedLessonIds: [], extractedQuestionCount: 0, notes: 'صفحة غلاف أمامية' });
+    } else if (p === 3) {
+      pages.push({ pageNumber: p, status: 'intentionally_excluded', contentSummary: 'صفحة فارغة داخل الطبعة الرسمية', linkedLessonIds: [], extractedQuestionCount: 0, notes: 'صفحة بيضاء بلا محتوى' });
+    } else if (p === 114) {
+      pages.push({ pageNumber: p, status: 'intentionally_excluded', contentSummary: 'غلاف خلفي لكتاب الطالب الرسمي — الجزء الثاني', linkedLessonIds: [], extractedQuestionCount: 0, notes: 'صفحة غلاف خلفية' });
+    } else if (p === 2) {
+      pages.push({ pageNumber: p, status: 'processed', contentSummary: 'بيانات الملكية الفكرية والطبعة 2026 — وزارة التربية والتعليم', linkedLessonIds: [], extractedQuestionCount: 0 });
+    } else if (p === 4) {
+      pages.push({ pageNumber: p, status: 'processed', contentSummary: 'مقدمة الكتاب الدراسي للجزء الثاني', linkedLessonIds: [], extractedQuestionCount: 0 });
+    } else if (p === 5) {
+      pages.push({ pageNumber: p, status: 'processed', contentSummary: 'فهرس الوحدات الرابعة والخامسة والسادسة ودروسها الـ12', linkedLessonIds: [], extractedQuestionCount: 0 });
+    } else if (p >= 6 && p <= 8) {
+      pages.push({ pageNumber: p, status: 'processed', contentSummary: 'مفتتح الوحدة الرابعة ونواتج التعلم المستهدفة', linkedLessonIds: [], extractedQuestionCount: 0 });
+    } else if (p >= 9 && p <= 16) {
+      pages.push({ pageNumber: p, status: 'processed', contentSummary: 'الوحدة 4 — الدرس 1: مقدمات الحرب العالمية الأولى وتدريباته (ص 16)', linkedLessonIds: ['s2-u4-l1'], extractedQuestionCount: p === 16 ? 3 : 0 });
+    } else if (p >= 17 && p <= 24) {
+      pages.push({ pageNumber: p, status: 'processed', contentSummary: 'الوحدة 4 — الدرس 2: الحرب العالمية الأولى والمعارك الكبرى وتدريباته', linkedLessonIds: ['s2-u4-l2'], extractedQuestionCount: p === 23 ? 3 : 0 });
+    } else if (p >= 25 && p <= 31) {
+      pages.push({ pageNumber: p, status: 'processed', contentSummary: 'الوحدة 4 — الدرس 3: مقدمات الحرب العالمية الثانية وتدريباته', linkedLessonIds: ['s2-u4-l3'], extractedQuestionCount: p === 30 ? 2 : 0 });
+    } else if (p >= 32 && p <= 39) {
+      pages.push({ pageNumber: p, status: 'processed', contentSummary: 'الوحدة 4 — الدرس 4: من الحرب العالمية الثانية إلى الحرب الباردة وتدريباته', linkedLessonIds: ['s2-u4-l4'], extractedQuestionCount: p === 38 ? 2 : 0 });
+    } else if (p === 40 || p === 41) {
+      pages.push({ pageNumber: p, status: 'processed', contentSummary: 'التقييم الختامي للوحدة الرابعة', linkedLessonIds: ['s2-u4-l4'], extractedQuestionCount: p === 41 ? 1 : 0 });
+    } else if (p >= 42 && p <= 44) {
+      pages.push({ pageNumber: p, status: 'processed', contentSummary: 'مفتتح الوحدة الخامسة ونواتج التعلم المستهدفة', linkedLessonIds: [], extractedQuestionCount: 0 });
+    } else if (p >= 45 && p <= 53) {
+      pages.push({ pageNumber: p, status: 'processed', contentSummary: 'الوحدة 5 — الدرس 1: القضية الفلسطينية حتى 1948م وتصريح بلفور وتدريباته', linkedLessonIds: ['s2-u5-l1'], extractedQuestionCount: p === 52 ? 2 : 0 });
+    } else if (p >= 54 && p <= 62) {
+      pages.push({ pageNumber: p, status: 'processed', contentSummary: 'الوحدة 5 — الدرس 2: مصر والصراع العربي الإسرائيلي والإنذار الأنجلو-فرنسي وتدريباته', linkedLessonIds: ['s2-u5-l2'], extractedQuestionCount: p === 62 ? 2 : 0 });
+    } else if (p >= 63 && p <= 73) {
+      pages.push({ pageNumber: p, status: 'processed', contentSummary: 'الوحدة 5 — الدرس 3: حرب أكتوبر 1973م والقادة السبعة وخطاب السادات وتدريباته', linkedLessonIds: ['s2-u5-l3'], extractedQuestionCount: p === 73 ? 2 : 0 });
+    } else if (p >= 74 && p <= 81) {
+      pages.push({ pageNumber: p, status: 'processed', contentSummary: 'الوحدة 5 — الدرس 4: مصر والقضية الفلسطينية بعد أكتوبر وقمة شرم الشيخ 2025م وتدريباته', linkedLessonIds: ['s2-u5-l4'], extractedQuestionCount: p === 80 ? 2 : 0 });
+    } else if (p === 82) {
+      pages.push({ pageNumber: p, status: 'processed', contentSummary: 'التقييم الختامي للوحدة الخامسة (سُجّل خطأ مطبعي 2005م مقابل 2025م)', linkedLessonIds: ['s2-u5-l4'], extractedQuestionCount: 0 });
+    } else if (p >= 83 && p <= 85) {
+      pages.push({ pageNumber: p, status: 'processed', contentSummary: 'مفتتح الوحدة السادسة ونواتج التعلم المستهدفة', linkedLessonIds: [], extractedQuestionCount: 0 });
+    } else if (p >= 86 && p <= 92) {
+      pages.push({ pageNumber: p, status: 'processed', contentSummary: 'الوحدة 6 — الدرس 1: مفهوم السلام العالمي وتطوّره ومعاهدة قادش وتدريباته', linkedLessonIds: ['s2-u6-l1'], extractedQuestionCount: p === 92 ? 1 : 0 });
+    } else if (p >= 93 && p <= 99) {
+      pages.push({ pageNumber: p, status: 'processed', contentSummary: 'الوحدة 6 — الدرس 2: تحديات تحقيق السلام العالمي وطابا والرأي الاستشاري 2024م وتدريباته', linkedLessonIds: ['s2-u6-l2'], extractedQuestionCount: p === 99 ? 1 : 0 });
+    } else if (p >= 100 && p <= 104) {
+      pages.push({ pageNumber: p, status: 'processed', contentSummary: 'الوحدة 6 — الدرس 3: المنظمات الدولية والإقليمية وتدريباته', linkedLessonIds: ['s2-u6-l3'], extractedQuestionCount: p === 104 ? 2 : 0 });
+    } else if (p >= 105 && p <= 109) {
+      pages.push({ pageNumber: p, status: 'processed', contentSummary: 'الوحدة 6 — الدرس 4: دور مصر في دعم السلام العالمي وتدريباته', linkedLessonIds: ['s2-u6-l4'], extractedQuestionCount: p === 109 ? 2 : 0 });
+    } else if (p === 110) {
+      pages.push({ pageNumber: p, status: 'processed', contentSummary: 'التقييم الختامي للوحدة السادسة', linkedLessonIds: ['s2-u6-l4'], extractedQuestionCount: 0 });
+    } else if (p === 111 || p === 112) {
+      pages.push({ pageNumber: p, status: 'processed', contentSummary: 'أسئلة عامة شاملة على منهج التاريخ الوطني (40 سؤالاً تحليلياً تغطي الفصلين)', linkedLessonIds: [], extractedQuestionCount: 0 });
+    } else {
+      pages.push({ pageNumber: p, status: 'processed', contentSummary: 'بيانات الإعداد والإشراف والاعتماد', linkedLessonIds: [], extractedQuestionCount: 0 });
+    }
+  }
+  return pages;
+}
+
 export const INITIAL_SOURCES: SourceDocument[] = [
   {
     id: 'src-moe-student-book',
+    semesterId: 'sem1',
     filename: 'EgyptianHistory-Ar-EB-part1.pdf',
-    title: 'كتاب الطالب الرسمي — التاريخ الوطني (الصف الثاني الثانوي، الجزء الأول)',
+    title: 'كتاب الطالب الرسمي — التاريخ الوطني (الجزء الأول / الفصل الدراسي الأول)',
     documentType: 'official_student_book',
     academicYear: '2026–2027',
     totalPages: 127,
-    processedPages: 0,
+    processedPages: 4,
     unreadablePages: [],
     sourcePriority: 1,
-    status: 'awaiting_upload',
+    status: 'partially_processed',
     officialUrl: 'https://egyptianbaccalaureate.blob.core.windows.net/egyptianbaccalaureate/EgyptianHistory-Ar-EB-part1.pdf',
-    notes: 'المصدر الأساسي الأول للمنهج الرسمي. لم يُرفق الملف داخل مساحة العمل الحالية، لذا لم يتم استخراج أي صفحات منه ولم تُخترع أي أرقام صفحات رسمية. يُرجى رفعه عبر لوحة الإدارة أو إرفاقه لاستكمال التدقيق الرسمي.',
-    pages: [],
+    notes: 'تم التحقق البصري من الغلاف والفهرس الكامل (الصفحات 1، 5، 6، 7 فقط = 4 من 127 صفحة)، وتطابقت الوحدات الثلاث والدروس الاثني عشر مع الفصل الدراسي الأول المحفوظ. لم تُستخرج بقية الصفحات الـ123 بعد، لذا لا يُصنَّف الملف كمكتمل المعالجة.',
+    pages: PART1_REVIEWED_PAGES,
+    uploadedAt: '2026-12-20T03:00:00Z',
   },
   {
     id: 'src-moe-assessment-book',
+    semesterId: 'sem1',
     filename: 'EgyptianHistory-Ar-EB-Assessments-1.pdf',
-    title: 'كتاب الأداءات والتقييمات الرسمي — التاريخ الوطني (الفصل الدراسي الأول)',
+    title: 'كتاب الأداءات والتقييمات الرسمي — الفصل الدراسي الأول',
     documentType: 'official_assessment_book',
     academicYear: '2026–2027',
     totalPages: 88,
@@ -49,13 +119,14 @@ export const INITIAL_SOURCES: SourceDocument[] = [
     sourcePriority: 2,
     status: 'awaiting_upload',
     officialUrl: 'https://egyptianbaccalaureate.blob.core.windows.net/egyptianbaccalaureate/EB-Assessments/EgyptianHistory-Ar-EB-Assessments-1.pdf',
-    notes: 'المصدر الرسمي الثاني للأداءات الصفية والمنزلية والتقييمات الأسبوعية. لم يُرفق الملف داخل مساحة العمل الحالية، لذا فإن عدد الأسئلة المستخرجة منه حالياً يساوي صفراً بانتظار رفعه.',
+    notes: 'المصدر الرسمي للأداءات الصفية والمنزلية والتقييمات الأسبوعية للفصل الأول. لم يُرفق داخل مساحة العمل الحالية، لذا فإن عدد الأسئلة المستخرجة منه يساوي صفراً.',
     pages: [],
   },
   {
     id: 'src-user-supplementary',
+    semesterId: 'sem1',
     filename: 'User_Supplementary_History_Summary_18_pages_3b0f5654.pdf',
-    title: 'التاريخ الوطني كامل منسق (الملف التكميلي المرفق — 18 صفحة)',
+    title: 'التاريخ الوطني كامل منسق — الفصل الأول (الملف التكميلي المرفق — 18 صفحة)',
     documentType: 'user_supplementary',
     academicYear: '2026–2027',
     totalPages: 18,
@@ -68,9 +139,43 @@ export const INITIAL_SOURCES: SourceDocument[] = [
     uploadedAt: '2026-12-20T02:40:59Z',
   },
   {
+    id: 'src-moe-student-book-part2',
+    semesterId: 'sem2',
+    filename: 'EgyptianHistory-Ar-EB-part2.pdf',
+    title: 'كتاب الطالب الرسمي — التاريخ الوطني (الجزء الثاني / الفصل الدراسي الثاني)',
+    documentType: 'official_student_book',
+    academicYear: '2026–2027',
+    totalPages: 114,
+    processedPages: 111,
+    unreadablePages: [],
+    excludedPages: [1, 3, 114],
+    sourcePriority: 1,
+    status: 'processed',
+    officialUrl: 'https://egyptianbaccalaureate.blob.core.windows.net/egyptianbaccalaureate/EgyptianHistory-Ar-EB-part2.pdf',
+    notes: 'تم تنزيل الكتاب الرسمي (114 صفحة) ومراجعته بصرياً صفحة بصفحة: 111 صفحة معالجة بالكامل + 3 صفحات مستبعدة عمداً بلا محتوى تعليمي (الغلاف الأمامي ص 1، صفحة بيضاء ص 3، الغلاف الخلفي ص 114). أرقام صفحات PDF مطابقة لأرقام الصفحات المطبوعة (1:1). لا يتضمن الكتاب نموذج إجابات مطبوعاً في نهايته، لذا وُسمت إجابات تدريبات الكتاب بوضوح كمشتقة من نص الكتاب الرسمي.',
+    pages: buildPart2Manifest(),
+    uploadedAt: '2026-12-20T03:45:00Z',
+  },
+  {
+    id: 'src-moe-assessment-book-part2',
+    semesterId: 'sem2',
+    filename: 'EgyptianHistory-Ar-EB-Assessments-2.pdf',
+    title: 'كتاب الأداءات والتقييمات الرسمي — الفصل الدراسي الثاني',
+    documentType: 'official_assessment_book',
+    academicYear: '2026–2027',
+    totalPages: 0,
+    processedPages: 0,
+    unreadablePages: [],
+    sourcePriority: 2,
+    status: 'awaiting_upload',
+    notes: 'غير مرفق بعد، ولم يتم افتراض أن كتاب تقييمات الفصل الدراسي الأول يغطي الفصل الدراسي الثاني. عدد الصفحات والأسئلة المستخرجة صفر حتى توفير الملف الرسمي.',
+    pages: [],
+  },
+  {
     id: 'src-handoff-guide',
-    filename: 'MadaAcademy_History_Complete_AI_Studio_Handoff_1ebe9187.pdf',
-    title: 'دليل المواصفات وهيكل المنهج المرفق (25 صفحة)',
+    semesterId: 'all',
+    filename: 'curriculum_architecture_spec_25_pages.pdf',
+    title: 'دليل المواصفات وهيكل المنهج المرجعي (25 صفحة)',
     documentType: 'handoff_guide',
     academicYear: '2026–2027',
     totalPages: 25,
@@ -78,7 +183,7 @@ export const INITIAL_SOURCES: SourceDocument[] = [
     unreadablePages: [],
     sourcePriority: 4,
     status: 'processed',
-    notes: 'مرجع للمواصفات المعمارية وفهرس الوحدات وروابط الكتب الرسمية لوزارة التربية والتعليم. لا يُعد بديلاً عن كتاب الطالب أو كتاب التقييمات.',
+    notes: 'مرجع للمواصفات الهيكلية وفهرس الفصل الدراسي الأول وروابط الكتب الرسمية لوزارة التربية والتعليم.',
     pages: [],
     uploadedAt: '2026-12-20T02:40:59Z',
   },
@@ -87,20 +192,22 @@ export const INITIAL_SOURCES: SourceDocument[] = [
 export const INITIAL_CONFLICTS: SourceConflict[] = [
   {
     id: 'cnf-missing-moe-student',
-    title: 'عدم إرفاق كتاب الطالب الرسمي (127 صفحة)',
-    description: 'الهيكل الحالي للمنهج والدروس والأهداف مُستخرج من الملف التكميلي ذي الـ18 صفحة فقط. يجب مطابقة العناوين الفرعية ونواتج التعلم وأرقام الصفحات الرسمية فور رفع كتاب الطالب الرسمي.',
+    semesterId: 'sem1',
+    title: 'معالجة جزئية لكتاب الطالب الرسمي — الجزء الأول (4 من 127 صفحة)',
+    description: 'تم التحقق البصري من الغلاف وفهرس الوحدات والدروس (الصفحات 1، 5، 6، 7 فقط)، بينما ما تزال الصفحات 8–127 بحاجة إلى مراجعة تفصيلية ومطابقة مع محتوى الفصل الدراسي الأول.',
     sourceAId: 'src-moe-student-book',
-    sourceAPage: 'الصفحات 1–127 (غير مرفوعة)',
+    sourceAPage: 'الصفحات 8–127 (قيد المراجعة)',
     sourceBId: 'src-user-supplementary',
     sourceBPage: 'الصفحات 1–18',
-    severity: 'critical',
+    severity: 'warning',
     status: 'deferred_until_moe_upload',
     createdAt: '2026-12-20T02:41:00Z',
   },
   {
     id: 'cnf-missing-moe-assessment',
-    title: 'عدم إرفاق كتاب الأداءات والتقييمات الرسمي (88 صفحة)',
-    description: 'لم يتم استخراج مهام أو أسئلة التقييمات الأسبوعية والأداءات الصفية/المنزلية الرسمية لأن الملف غير متاح حالياً في مساحة العمل.',
+    semesterId: 'sem1',
+    title: 'عدم إرفاق كتاب الأداءات والتقييمات الرسمي — الفصل الأول (88 صفحة)',
+    description: 'لم يتم استخراج مهام أو أسئلة التقييمات الأسبوعية والأداءات الصفية/المنزلية الرسمية للفصل الأول لأن الملف غير متاح حالياً في مساحة العمل.',
     sourceAId: 'src-moe-assessment-book',
     sourceAPage: 'الصفحات 1–88 (غير مرفوعة)',
     severity: 'critical',
@@ -108,7 +215,19 @@ export const INITIAL_CONFLICTS: SourceConflict[] = [
     createdAt: '2026-12-20T02:41:00Z',
   },
   {
+    id: 'cnf-missing-moe-assessment-part2',
+    semesterId: 'sem2',
+    title: 'عدم توافر كتاب الأداءات والتقييمات الرسمي — الفصل الثاني',
+    description: 'لم يتم رفع كتاب التقييمات الخاص بالفصل الثاني، ولا يفترض النظام أن كتاب تقييمات الفصل الأول ينطبق على محتوى الفصل الثاني.',
+    sourceAId: 'src-moe-assessment-book-part2',
+    sourceAPage: 'غير متوفر بعد',
+    severity: 'warning',
+    status: 'deferred_until_moe_upload',
+    createdAt: '2026-12-20T03:45:00Z',
+  },
+  {
     id: 'cnf-u3l1-rtl-date-order',
+    semesterId: 'sem1',
     title: 'تنسيق معكوس لمدى التواريخ في صفحة 13 و14 (الوحدة 3 - الدرس 1)',
     description: 'في الملخص التكميلي (ص 13)، ظهر مدى الحملة الفرنسية على مصر بصيغة (1801–1798م) وثورة التحرير الجزائرية بصيغة (1962–1954م) نتيجة اتجاه النص ثنائي الاتجاه (RTL/LTR). تم الحفاظ على النص الأصلي حرفياً في الأسئلة الأصلية (السؤال 5 في ص 14) مع تسجيل هذه الملاحظة للمراجعة البشرية.',
     sourceAId: 'src-user-supplementary',
@@ -120,12 +239,13 @@ export const INITIAL_CONFLICTS: SourceConflict[] = [
   },
   {
     id: 'cnf-u1l1-const-article',
+    semesterId: 'sem1',
     title: 'الإشارة إلى المواد التأسيسية لدستور 2014 (ص 2)',
-    description: 'ذكر الملف التكميلي في ص 2 "(مثل المواد الأولى والرابعة و101)"؛ يُوصى بمطابقة أرقام المواد الدستورية وسياقها التفصيلي مع النص الرسمي في كتاب الطالب فور رفعه.',
+    description: 'ذكر الملف التكميلي في ص 2 "(مثل المواد الأولى والرابعة و101)"؛ يُوصى بمطابقة أرقام المواد الدستورية وسياقها التفصيلي مع النص الرسمي في كتاب الطالب فور استكمال مراجعته.',
     sourceAId: 'src-user-supplementary',
     sourceAPage: 'ص 2',
     sourceBId: 'src-moe-student-book',
-    sourceBPage: 'بانتظار الرفع',
+    sourceBPage: 'قيد المراجعة التفصيلية',
     lessonId: 'u1-l1',
     severity: 'info',
     status: 'deferred_until_moe_upload',
@@ -133,12 +253,13 @@ export const INITIAL_CONFLICTS: SourceConflict[] = [
   },
   {
     id: 'cnf-u3l1-mauritania-algeria-details',
+    semesterId: 'sem1',
     title: 'تفاصيل ثورة التحرير الجزائرية وتاريخها (ص 13 و14)',
     description: 'تمت الإشارة في ص 13 إلى قادة جبهة التحرير الوطني (أحمد بن بلة، هواري بومدين، العربي بن مهيدي) وسنة إعدام عمر المختار (1931م) وتاريخ الثورة السورية (1925م). يُوصى بمراجعة أي تفاصيل زمنية إضافية داخل كتاب الطالب الرسمي.',
     sourceAId: 'src-user-supplementary',
     sourceAPage: 'ص 13–14',
     sourceBId: 'src-moe-student-book',
-    sourceBPage: 'بانتظار الرفع',
+    sourceBPage: 'قيد المراجعة التفصيلية',
     lessonId: 'u3-l1',
     severity: 'info',
     status: 'deferred_until_moe_upload',
@@ -146,6 +267,7 @@ export const INITIAL_CONFLICTS: SourceConflict[] = [
   },
   {
     id: 'cnf-u3l2-fill2-answer-key',
+    semesterId: 'sem1',
     title: 'تباين في إجابة سؤال أكمل رقم 2 (الوحدة 3 - الدرس 2، ص 15 مقابل ص 18)',
     description: 'نص السؤال في ص 15 هو: «أثبتت ثورة ......... في العراق عام 1920م رفض الشعب العراقي للوصاية الأجنبية.» والإجابة المتوقعة سياقياً هي «العشرين»، بينما ورد في جدول الإجابات المختصر في ص 18 القيمة «1920م». تم قبول كلا الجوابين مؤقتاً وتعليم السؤال بحالة تعارض للمراجعة البشرية.',
     sourceAId: 'src-user-supplementary',
@@ -156,5 +278,72 @@ export const INITIAL_CONFLICTS: SourceConflict[] = [
     severity: 'warning',
     status: 'open',
     createdAt: '2026-12-20T02:41:00Z',
+  },
+  // --- Honest Printed Textbook Discrepancies Found in Official Part 2 PDF ---
+  {
+    id: 'cnf-p2-ultimatum-date-p58',
+    semesterId: 'sem2',
+    title: 'خطأ تاريخ مطبوع بوثيقة الإنذار الأنجلو-فرنسي (الجزء الثاني ص 58)',
+    description: 'ذُكر في متن الدرس ص 57 أن الهجوم الإسرائيلي ضمن العدوان الثلاثي بدأ يوم 29 أكتوبر 1956م، بينما طُبع تاريخ وثيقة الإنذار الأنجلو-فرنسي في ص 58 بصيغة «20 أكتوبر 1956م» (والتاريخ التاريخي المعروف هو 30 أكتوبر 1956م). سُجّل للمراجعة البشرية دون تعديل صامت.',
+    sourceAId: 'src-moe-student-book-part2',
+    sourceAPage: 'الجزء الثاني ص 57',
+    sourceBId: 'src-moe-student-book-part2',
+    sourceBPage: 'الجزء الثاني ص 58',
+    lessonId: 's2-u5-l2',
+    severity: 'warning',
+    status: 'open',
+    createdAt: '2026-12-20T03:45:00Z',
+  },
+  {
+    id: 'cnf-p2-oslo-date-p76-77',
+    semesterId: 'sem2',
+    title: 'تباين يوم توقيع اتفاقية أوسلو (الجزء الثاني ص 76 مقابل ص 77)',
+    description: 'ورد تاريخ توقيع اتفاقية أوسلو في متن ص 76 بصيغة «12 سبتمبر 1993م»، بينما ورد داخل إطار الوثيقة في ص 77 بصيغة «13 سبتمبر 1993م». تم تسجيل التباين وتجنب الجزم بيوم واحد في الأسئلة الموضوعية.',
+    sourceAId: 'src-moe-student-book-part2',
+    sourceAPage: 'الجزء الثاني ص 76',
+    sourceBId: 'src-moe-student-book-part2',
+    sourceBPage: 'الجزء الثاني ص 77',
+    lessonId: 's2-u5-l4',
+    severity: 'warning',
+    status: 'open',
+    createdAt: '2026-12-20T03:45:00Z',
+  },
+  {
+    id: 'cnf-p2-gaza-2022-typo-p78',
+    semesterId: 'sem2',
+    title: 'خطأ مطبعي في سنة حرب غزة (الجزء الثاني ص 78)',
+    description: 'طُبعت عبارة «أكتوبر 2022م» في سياق الحروب المتتالية على قطاع غزة بدلاً من «أكتوبر 2023م». تم الحفاظ على المعلومة الموثقة مع إشارة واضحة للمراجعة البشرية.',
+    sourceAId: 'src-moe-student-book-part2',
+    sourceAPage: 'الجزء الثاني ص 78',
+    lessonId: 's2-u5-l4',
+    severity: 'warning',
+    status: 'open',
+    createdAt: '2026-12-20T03:45:00Z',
+  },
+  {
+    id: 'cnf-p2-sharm-2005-typo-p82',
+    semesterId: 'sem2',
+    title: 'خطأ مطبعي في عام قمة شرم الشيخ للسلام بتقويم الوحدة الخامسة (ص 82)',
+    description: 'أشارت أسئلة التقويم الختامي للوحدة الخامسة (سؤال 7 و8، ص 82) إلى «2005م» بدلاً من «2025م» لقمة شرم الشيخ للسلام المذكورة بوضوح في الدرس ص 78–79 (13 أكتوبر 2025م).',
+    sourceAId: 'src-moe-student-book-part2',
+    sourceAPage: 'الجزء الثاني ص 78–79',
+    sourceBId: 'src-moe-student-book-part2',
+    sourceBPage: 'الجزء الثاني ص 82',
+    lessonId: 's2-u5-l4',
+    severity: 'warning',
+    status: 'open',
+    createdAt: '2026-12-20T03:45:00Z',
+  },
+  {
+    id: 'cnf-p2-nk-npt-date-p96',
+    semesterId: 'sem2',
+    title: 'سنة انسحاب كوريا الشمالية من معاهدة عدم الانتشار النووي (ص 96)',
+    description: 'طُبعت سنة انسحاب كوريا الشمالية في ص 96 بصيغة 2002م بينما أُعلن الانسحاب رسمياً في يناير 2003م (وأُجريت التجربة النووية عام 2006م). سُجّل للمراجعة البشرية دون تغيير صامت.',
+    sourceAId: 'src-moe-student-book-part2',
+    sourceAPage: 'الجزء الثاني ص 96',
+    lessonId: 's2-u6-l2',
+    severity: 'info',
+    status: 'open',
+    createdAt: '2026-12-20T03:45:00Z',
   },
 ];

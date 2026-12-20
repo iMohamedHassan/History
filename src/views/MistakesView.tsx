@@ -1,15 +1,16 @@
 import { CheckCircle2, PlayCircle, RotateCcw } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import type { MistakeItem } from '../../shared/types';
+import type { MistakeItem, SemesterId } from '../../shared/types';
 import { api } from '../lib/api';
 import { formatDateAr, QUESTION_TYPE_LABELS } from '../lib/labels';
 
 interface MistakesViewProps {
-  onStartMistakesPractice: () => void;
+  onStartMistakesPractice: (semesterId?: SemesterId) => void;
   onPracticeSingle: (question: MistakeItem['question']) => void;
 }
 
 export function MistakesView({ onStartMistakesPractice, onPracticeSingle }: MistakesViewProps) {
+  const [semesterFilter, setSemesterFilter] = useState<'all' | SemesterId>('all');
   const [items, setItems] = useState<MistakeItem[]>([]);
   const [openCount, setOpenCount] = useState(0);
   const [clearedCount, setClearedCount] = useState(0);
@@ -22,7 +23,7 @@ export function MistakesView({ onStartMistakesPractice, onPracticeSingle }: Mist
     const load = async () => {
       setLoading(true);
       try {
-        const res = await api.getMistakes();
+        const res = await api.getMistakes(semesterFilter === 'all' ? undefined : semesterFilter);
         if (active) {
           setItems(res.items);
           setOpenCount(res.openCount);
@@ -38,7 +39,7 @@ export function MistakesView({ onStartMistakesPractice, onPracticeSingle }: Mist
     return () => {
       active = false;
     };
-  }, []);
+  }, [semesterFilter]);
 
   const visible = items.filter((i) =>
     filter === 'open' ? !i.cleared : filter === 'cleared' ? i.cleared : true
@@ -58,7 +59,7 @@ export function MistakesView({ onStartMistakesPractice, onPracticeSingle }: Mist
         {openCount > 0 && (
           <button
             type="button"
-            onClick={onStartMistakesPractice}
+            onClick={() => onStartMistakesPractice(semesterFilter === 'all' ? undefined : semesterFilter)}
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#b5652b] hover:bg-[#964f1d] text-white text-sm font-semibold whitespace-nowrap shrink-0"
           >
             <RotateCcw className="w-4 h-4" />
@@ -67,26 +68,39 @@ export function MistakesView({ onStartMistakesPractice, onPracticeSingle }: Mist
         )}
       </header>
 
-      {/* Filter tabs */}
-      <div className="flex items-center gap-4 border-b border-slate-200 dark:border-slate-800 text-sm">
-        {[
-          { key: 'open' as const, label: `تحتاج إتقاناً (${openCount})` },
-          { key: 'cleared' as const, label: `تم إتقانها (${clearedCount})` },
-          { key: 'all' as const, label: `الكل (${items.length})` },
-        ].map((tab) => (
-          <button
-            key={tab.key}
-            type="button"
-            onClick={() => setFilter(tab.key)}
-            className={`pb-3 border-b-2 font-medium transition-colors whitespace-nowrap ${
-              filter === tab.key
-                ? 'border-[#134e5e] text-[#134e5e] dark:border-[#5eaec2] dark:text-white'
-                : 'border-transparent text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
+      {/* Semester + Mastery Filter bar */}
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 text-sm">
+        <div className="flex items-center gap-4">
+          {[
+            { key: 'open' as const, label: `تحتاج إتقاناً (${openCount})` },
+            { key: 'cleared' as const, label: `تم إتقانها (${clearedCount})` },
+            { key: 'all' as const, label: `الكل (${items.length})` },
+          ].map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setFilter(tab.key)}
+              className={`pb-3 border-b-2 font-medium transition-colors whitespace-nowrap ${
+                filter === tab.key
+                  ? 'border-[#134e5e] text-[#134e5e] dark:border-[#5eaec2] dark:text-white'
+                  : 'border-transparent text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <select
+          aria-label="تصفية حسب الفصل الدراسي"
+          value={semesterFilter}
+          onChange={(e) => setSemesterFilter(e.target.value as 'all' | SemesterId)}
+          className="mb-2 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#141e22] text-xs"
+        >
+          <option value="all">كلا الفصلين الدراسيين</option>
+          <option value="sem1">الفصل الدراسي الأول</option>
+          <option value="sem2">الفصل الدراسي الثاني</option>
+        </select>
       </div>
 
       {error && (
@@ -117,7 +131,8 @@ export function MistakesView({ onStartMistakesPractice, onPracticeSingle }: Mist
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="space-y-1 flex-1 min-w-0">
                   <div className="text-xs text-slate-500 dark:text-slate-400">
-                    {item.lessonTitle} · {item.topicTitle} · {QUESTION_TYPE_LABELS[item.question.type]}
+                    <span className="font-semibold text-[#b5652b] dark:text-[#e59862]">{item.semesterTitle}</span>
+                    {' · '}{item.lessonTitle} · {item.topicTitle} · {QUESTION_TYPE_LABELS[item.question.type]}
                   </div>
                   <h2 className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-white leading-relaxed">
                     {item.question.prompt}

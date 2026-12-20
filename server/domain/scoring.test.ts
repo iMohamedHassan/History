@@ -146,3 +146,32 @@ test('selectBalancedExamQuestions avoids duplicates and distributes across all 3
   assert.equal(picked.filter((q) => q.unitId === 'u2').length, 6);
   assert.equal(picked.filter((q) => q.unitId === 'u3').length, 6);
 });
+
+test('selectBalancedExamQuestions isolates Semester 2 and never leaks Semester 1 questions', () => {
+  const pool = ALL_INITIAL_QUESTIONS.filter((q) => q.publicationStatus === 'published');
+  const sem2Pool = pool.filter((q) => q.semesterId === 'sem2');
+  const picked = selectBalancedExamQuestions(sem2Pool, ['s2-u4', 's2-u5', 's2-u6'], 15);
+  assert.equal(picked.length, 15);
+  assert.equal(new Set(picked.map((q) => q.id)).size, 15);
+  assert.ok(picked.every((q) => q.semesterId === 'sem2'));
+  assert.equal(picked.filter((q) => q.unitId === 's2-u4').length, 5);
+  assert.equal(picked.filter((q) => q.unitId === 's2-u5').length, 5);
+  assert.equal(picked.filter((q) => q.unitId === 's2-u6').length, 5);
+});
+
+test('selectBalancedFullYearExamQuestions balances both semesters with zero duplicates', async () => {
+  const { selectBalancedFullYearExamQuestions } = await import('./scoring');
+  const pool = ALL_INITIAL_QUESTIONS.filter((q) => q.publicationStatus === 'published');
+  const picked = selectBalancedFullYearExamQuestions(pool, ['sem1', 'sem2'], 24);
+  assert.equal(picked.length, 24);
+  assert.equal(new Set(picked.map((q) => q.id)).size, 24);
+  const s1 = picked.filter((q) => q.semesterId === 'sem1');
+  const s2 = picked.filter((q) => q.semesterId === 'sem2');
+  assert.equal(s1.length, 12);
+  assert.equal(s2.length, 12);
+  // Every single unit across both semesters represented
+  const unitSet = new Set(picked.map((q) => q.unitId));
+  for (const uid of ['u1', 'u2', 'u3', 's2-u4', 's2-u5', 's2-u6']) {
+    assert.ok(unitSet.has(uid), `Full-year exam missing unit ${uid}`);
+  }
+});

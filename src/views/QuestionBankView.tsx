@@ -1,10 +1,11 @@
 import { Bookmark, PlayCircle, Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import type { PublicQuestion } from '../../shared/types';
+import type { PublicQuestion, SemesterId } from '../../shared/types';
 import { api, type EnrichedCurriculum } from '../lib/api';
 import {
   DIFFICULTY_LABELS,
   QUESTION_TYPE_LABELS,
+  SEMESTER_SHORT_LABELS,
   SOURCE_CLASSIFICATION_LABELS,
 } from '../lib/labels';
 
@@ -14,8 +15,10 @@ interface QuestionBankViewProps {
 }
 
 export function QuestionBankView({ curriculum, onPracticeQuestion }: QuestionBankViewProps) {
+  const [semesterId, setSemesterId] = useState<'' | SemesterId>('');
   const [unitId, setUnitId] = useState('');
   const [lessonId, setLessonId] = useState('');
+  const [topicId, setTopicId] = useState('');
   const [type, setType] = useState('');
   const [difficulty, setDifficulty] = useState('');
   const [source, setSource] = useState('');
@@ -26,9 +29,17 @@ export function QuestionBankView({ curriculum, onPracticeQuestion }: QuestionBan
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const unitsForSemester = semesterId
+    ? curriculum.units.filter((u) => u.semesterId === semesterId)
+    : curriculum.units;
+
   const lessonsForUnit = unitId
-    ? curriculum.units.find((u) => u.id === unitId)?.lessons ?? []
-    : curriculum.units.flatMap((u) => u.lessons);
+    ? unitsForSemester.find((u) => u.id === unitId)?.lessons ?? []
+    : unitsForSemester.flatMap((u) => u.lessons);
+
+  const topicsForLesson = lessonId
+    ? lessonsForUnit.find((l) => l.id === lessonId)?.topics ?? []
+    : [];
 
   useEffect(() => {
     let active = true;
@@ -37,8 +48,10 @@ export function QuestionBankView({ curriculum, onPracticeQuestion }: QuestionBan
       setError(null);
       try {
         const res = await api.getQuestions({
+          semesterId: semesterId || undefined,
           unitId: unitId || undefined,
           lessonId: lessonId || undefined,
+          topicId: topicId || undefined,
           type: type || undefined,
           difficulty: difficulty || undefined,
           source: source || undefined,
@@ -60,7 +73,7 @@ export function QuestionBankView({ curriculum, onPracticeQuestion }: QuestionBan
       active = false;
       clearTimeout(timer);
     };
-  }, [unitId, lessonId, type, difficulty, source, status, search]);
+  }, [semesterId, unitId, lessonId, topicId, type, difficulty, source, status, search]);
 
   const handleToggleBookmark = async (qId: string) => {
     try {
@@ -86,6 +99,8 @@ export function QuestionBankView({ curriculum, onPracticeQuestion }: QuestionBan
     }
   };
 
+  const hasFilters = Boolean(semesterId || unitId || lessonId || topicId || type || difficulty || source || status || search);
+
   return (
     <div className="space-y-6">
       <header className="space-y-1.5">
@@ -93,7 +108,7 @@ export function QuestionBankView({ curriculum, onPracticeQuestion }: QuestionBan
           بنك الأسئلة الشامل
         </h1>
         <p className="text-sm text-slate-600 dark:text-slate-300">
-          تصفّح الأسئلة حسب الوحدة والدرس والنوع والمصدر. لا تُكشف الإجابات الصحيحة في المعاينة قبل المحاولة.
+          تصفّح أسئلة الفصلين الأول والثاني حسب الفصل والوحدة والدرس والموضوع والنوع والمصدر. لا تُكشف الإجابات الصحيحة في المعاينة قبل المحاولة.
         </p>
       </header>
 
@@ -105,25 +120,42 @@ export function QuestionBankView({ curriculum, onPracticeQuestion }: QuestionBan
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="ابحث داخل نصوص الأسئلة (مثلاً: بلطة ليمان، الهكسوس، عين جالوت)..."
+            placeholder="ابحث داخل نصوص الأسئلة (مثلاً: بلطة ليمان، الهكسوس، وعد بلفور، معاهدة قادش)..."
             className="w-full pr-10 pl-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-[#0f171a] text-sm text-slate-900 dark:text-white outline-none focus:border-[#134e5e]"
           />
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-sm">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-sm">
+          <select
+            aria-label="الفصل الدراسي"
+            value={semesterId}
+            onChange={(e) => {
+              setSemesterId(e.target.value as '' | SemesterId);
+              setUnitId('');
+              setLessonId('');
+              setTopicId('');
+            }}
+            className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#0f171a] text-slate-900 dark:text-white"
+          >
+            <option value="">كلا الفصلين الدراسيين</option>
+            <option value="sem1">الفصل الدراسي الأول</option>
+            <option value="sem2">الفصل الدراسي الثاني</option>
+          </select>
+
           <select
             aria-label="الوحدة"
             value={unitId}
             onChange={(e) => {
               setUnitId(e.target.value);
               setLessonId('');
+              setTopicId('');
             }}
             className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#0f171a] text-slate-900 dark:text-white"
           >
             <option value="">كل الوحدات</option>
-            {curriculum.units.map((u) => (
+            {unitsForSemester.map((u) => (
               <option key={u.id} value={u.id}>
-                الوحدة {u.order}: {u.title}
+                {!semesterId ? `${SEMESTER_SHORT_LABELS[u.semesterId]} · ` : ''}الوحدة {u.order}: {u.title}
               </option>
             ))}
           </select>
@@ -131,13 +163,31 @@ export function QuestionBankView({ curriculum, onPracticeQuestion }: QuestionBan
           <select
             aria-label="الدرس"
             value={lessonId}
-            onChange={(e) => setLessonId(e.target.value)}
+            onChange={(e) => {
+              setLessonId(e.target.value);
+              setTopicId('');
+            }}
             className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#0f171a] text-slate-900 dark:text-white"
           >
             <option value="">كل الدروس</option>
             {lessonsForUnit.map((l) => (
               <option key={l.id} value={l.id}>
                 {l.title}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="الموضوع"
+            value={topicId}
+            disabled={!lessonId}
+            onChange={(e) => setTopicId(e.target.value)}
+            className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#0f171a] text-slate-900 dark:text-white disabled:opacity-50"
+          >
+            <option value="">{lessonId ? 'كل الموضوعات' : 'اختر درساً أولاً'}</option>
+            {topicsForLesson.map((tp) => (
+              <option key={tp.id} value={tp.id}>
+                {tp.title}
               </option>
             ))}
           </select>
@@ -177,9 +227,10 @@ export function QuestionBankView({ curriculum, onPracticeQuestion }: QuestionBan
             className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#0f171a] text-slate-900 dark:text-white"
           >
             <option value="">كل المصادر</option>
-            <option value="original">أسئلة الملف التكميلي الأصلية (168)</option>
-            <option value="additional">أسئلة إضافية مستخلصة (120)</option>
-            <option value="assessment">كتاب التقييمات الرسمي (0 حالياً)</option>
+            <option value="original">أسئلة الملف التكميلي الأصلية (ف1)</option>
+            <option value="official_textbook">كتاب الطالب الرسمي (ف2)</option>
+            <option value="additional">أسئلة إضافية مستخلصة</option>
+            <option value="assessment">كتاب التقييمات الرسمي (بانتظار الرفع)</option>
           </select>
 
           <select
@@ -202,12 +253,14 @@ export function QuestionBankView({ curriculum, onPracticeQuestion }: QuestionBan
           <span>
             النتائج: <strong className="font-mono tabular-nums text-slate-800 dark:text-slate-200">{total}</strong> سؤالاً
           </span>
-          {(unitId || lessonId || type || difficulty || source || status || search) && (
+          {hasFilters && (
             <button
               type="button"
               onClick={() => {
+                setSemesterId('');
                 setUnitId('');
                 setLessonId('');
+                setTopicId('');
                 setType('');
                 setDifficulty('');
                 setSource('');
@@ -257,6 +310,10 @@ export function QuestionBankView({ curriculum, onPracticeQuestion }: QuestionBan
                       {q.prompt}
                     </p>
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+                      <span className="font-semibold text-[#b5652b] dark:text-[#e59862]">
+                        {SEMESTER_SHORT_LABELS[q.semesterId] ?? q.semesterId}
+                      </span>
+                      <span aria-hidden="true">·</span>
                       <span>{QUESTION_TYPE_LABELS[q.type]}</span>
                       <span aria-hidden="true">·</span>
                       <span>{DIFFICULTY_LABELS[q.difficulty]}</span>

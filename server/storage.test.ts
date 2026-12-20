@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { DevJsonStorageAdapter, CURRENT_SCHEMA_VERSION, migrateStore } from './storage';
+import { ALL_SEMESTER_1_QUESTIONS, INITIAL_SEMESTERS } from './data';
+import { CURRENT_SCHEMA_VERSION, DevJsonStorageAdapter, migrateStore } from './storage';
 import {
   createInitialStore,
   hashPassword,
@@ -19,7 +20,7 @@ test('scrypt password hashing verifies exact match and rejects wrong password', 
   assert.equal(verifyPassword('wrong-password', hash), false);
 });
 
-test('migrateStore upgrades v1 store to v2, strips legacy fields, adds topicStudyStates, and preserves data', () => {
+test('migrateStore upgrades v1 store to current schema, strips legacy fields, adds sem2 without losing sem1', () => {
   const initial = createInitialStore();
   const v1Raw: Record<string, unknown> = {
     ...initial,
@@ -62,6 +63,92 @@ test('migrateStore upgrades v1 store to v2, strips legacy fields, adds topicStud
   assert.equal(handoff.title.toLowerCase().includes('mada'), false);
 });
 
+test('migrateStore upgrades v2 sem1-only store to v3 preserving student progress and appending sem2', () => {
+  const initial = createInitialStore();
+  const sem1Units = INITIAL_SEMESTERS.find((s) => s.id === 'sem1')!.units;
+
+  const v2Raw: Record<string, unknown> = {
+    schemaVersion: 2,
+    curriculum: {
+      ...initial.curriculum,
+      semesters: undefined,
+      units: sem1Units.map((u) => ({
+        ...u,
+        semesterId: undefined,
+        lessons: u.lessons.map((l) => ({
+          ...l,
+          semesterId: undefined,
+          topics: l.topics.map((t) => ({ ...t, semesterId: undefined })),
+        })),
+      })),
+    },
+    sources: initial.sources
+      .filter((s) => s.semesterId !== 'sem2')
+      .map((s) => (s.id === 'src-moe-student-book' ? { ...s, processedPages: 0, status: 'awaiting_upload' } : s)),
+    conflicts: initial.conflicts.filter((c) => c.semesterId !== 'sem2'),
+    questions: ALL_SEMESTER_1_QUESTIONS.map((q) => ({ ...q, semesterId: undefined })),
+    examTemplates: initial.examTemplates.filter((t) => t.semesterId === 'sem1'),
+    users: initial.users,
+    sessions: [],
+    attempts: [
+      {
+        id: 'att-legacy-1',
+        userId: 'demo-student-1',
+        questionId: 'orig-u1l1-mcq1',
+        lessonId: 'u1-l1',
+        unitId: 'u1',
+        topicId: 'u1-l1-t1',
+        context: 'practice',
+        studentAnswer: 'ب',
+        isCorrect: true,
+        hintUsed: false,
+        explanationViewed: true,
+        timeSpentSeconds: 12,
+        attemptNumber: 1,
+        createdAt: '2026-12-20T01:00:00Z',
+      },
+    ],
+    practiceSessions: [],
+    topicStudyStates: [
+      {
+        userId: 'demo-student-1',
+        topicId: 'u1-l1-t1',
+        lessonId: 'u1-l1',
+        unitId: 'u1',
+        startedAt: '2026-12-20T01:00:00Z',
+        lastStudiedAt: '2026-12-20T01:02:00Z',
+        contentCompletedAt: '2026-12-20T01:02:00Z',
+      },
+    ],
+    bookmarks: [{ userId: 'demo-student-1', questionId: 'orig-u1l1-mcq1', createdAt: '2026-12-20T01:03:00Z' }],
+    examAttempts: [],
+    learningEvents: [],
+    auditLogs: [],
+    settingsByUser: {},
+  };
+
+  const migrated = migrateStore(v2Raw);
+  assert.ok(migrated);
+  assert.equal(migrated.schemaVersion, 3);
+  assert.equal(migrated.curriculum.semesters.length, 2);
+  assert.equal(migrated.curriculum.units.length, 6);
+  assert.equal(migrated.questions.filter((q) => q.semesterId === 'sem1').length, 288);
+  assert.ok(migrated.questions.filter((q) => q.semesterId === 'sem2').length > 0);
+  // Existing student progress preserved intact
+  assert.equal(migrated.attempts.length, 1);
+  assert.equal(migrated.attempts[0].semesterId, 'sem1');
+  assert.equal(migrated.topicStudyStates.length, 1);
+  assert.equal(migrated.topicStudyStates[0].semesterId, 'sem1');
+  assert.equal(migrated.bookmarks.length, 1);
+  // Part 1 book updated to honest partially_processed status
+  const p1 = migrated.sources.find((s) => s.id === 'src-moe-student-book')!;
+  assert.equal(p1.status, 'partially_processed');
+  assert.equal(p1.processedPages, 4);
+  // Part 2 added
+  assert.ok(migrated.sources.some((s) => s.id === 'src-moe-student-book-part2'));
+  assert.ok(migrated.examTemplates.some((t) => t.config.examType === 'full_year'));
+});
+
 test('PersistentStore registers real student accounts, rejects duplicates, verifies login, and isolates sessions', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nh-store-test-'));
   const filePath = path.join(tmpDir, 'store.json');
@@ -98,8 +185,9 @@ test('PersistentStore registers real student accounts, rejects duplicates, verif
     assert.equal(s.resolveSession(token), null);
 
     // Topic study state persists without marking mastery
-    const st = s.markTopicContentCompleted(userA.id, 'u1-l1-t1', 'u1-l1', 'u1');
+    const st = s.markTopicContentCompleted(userA.id, 'u1-l1-t1', 'u1-l1', 'u1', 'sem1');
     assert.ok(st.contentCompletedAt);
+    assert.equal(st.semesterId, 'sem1');
     await s.saveAsync();
 
     // Reload from disk and verify persistence

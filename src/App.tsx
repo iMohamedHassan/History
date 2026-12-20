@@ -9,6 +9,7 @@ import type {
   ExamAttempt,
   PracticeSession,
   PublicQuestion,
+  SemesterId,
   UserProfile,
 } from '../shared/types';
 import { Layout, type AppRoute } from './components/Layout';
@@ -38,6 +39,7 @@ export default function App() {
   const [user, setUser] = useState<UserProfile | null>(null);
 
   const [route, setRoute] = useState<AppRoute>('dashboard');
+  const [activeSemesterId, setActiveSemesterId] = useState<SemesterId>('sem1');
   const [activeLessonId, setActiveLessonId] = useState<string>('u1-l1');
   const [activeTopicId, setActiveTopicId] = useState<string>('u1-l1-t1');
 
@@ -152,6 +154,7 @@ export default function App() {
   };
 
   const handleStartPractice = async (opts: {
+    semesterId?: SemesterId;
     lessonId?: string;
     topicId?: string;
     mode?: 'lesson' | 'mistakes' | 'revision' | 'bookmarks' | 'topic';
@@ -160,6 +163,7 @@ export default function App() {
   }) => {
     try {
       const res = await api.createPracticeSession({
+        semesterId: opts.semesterId,
         lessonId: opts.lessonId,
         topicId: opts.topicId,
         mode: opts.mode,
@@ -184,6 +188,24 @@ export default function App() {
         lessonIds: [lessonId],
         questionCount: 12,
         durationMinutes: 20,
+        title,
+        includeEssays: true,
+      });
+      setInitialExamAttempt(res);
+      setRoute('exams');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch {
+      setRoute('exams');
+    }
+  };
+
+  const handleStartSemesterExam = async (semesterId: SemesterId, title: string) => {
+    try {
+      const res = await api.startExam({
+        examType: 'semester',
+        semesterId,
+        questionCount: 18,
+        durationMinutes: 30,
         title,
         includeEssays: true,
       });
@@ -278,7 +300,10 @@ export default function App() {
     >
       {route === 'dashboard' && (
         <DashboardView
-          onOpenCurriculum={() => setRoute('curriculum')}
+          onOpenCurriculum={(semesterId) => {
+            if (semesterId) setActiveSemesterId(semesterId);
+            setRoute('curriculum');
+          }}
           onOpenLesson={handleOpenLesson}
           onOpenTopic={handleOpenTopic}
           onStartTopicPractice={(lessonId, topicId, label) =>
@@ -292,8 +317,11 @@ export default function App() {
 
       {route === 'curriculum' && (
         <CurriculumView
+          initialSemesterId={activeSemesterId}
+          onSelectSemester={setActiveSemesterId}
           onOpenLesson={handleOpenLesson}
           onOpenQuestionBank={() => setRoute('bank')}
+          onStartSemesterExam={handleStartSemesterExam}
         />
       )}
 
@@ -369,7 +397,7 @@ export default function App() {
 
       {route === 'mistakes' && (
         <MistakesView
-          onStartMistakesPractice={() => handleStartPractice({ mode: 'mistakes' })}
+          onStartMistakesPractice={(semesterId) => handleStartPractice({ mode: 'mistakes', semesterId })}
           onPracticeSingle={handlePracticeSingleQuestion}
         />
       )}

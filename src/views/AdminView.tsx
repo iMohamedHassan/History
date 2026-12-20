@@ -28,6 +28,7 @@ import type {
   Lesson,
   Question,
   QuestionType,
+  SemesterId,
   SourceConflict,
   Topic,
 } from '../../shared/types';
@@ -36,7 +37,9 @@ import {
   DIFFICULTY_LABELS,
   formatDateAr,
   QUESTION_TYPE_LABELS,
+  SEMESTER_SHORT_LABELS,
   SOURCE_CLASSIFICATION_LABELS,
+  SOURCE_STATUS_LABELS,
   STORAGE_MODE_LABELS,
   VERIFICATION_LABELS,
 } from '../lib/labels';
@@ -120,6 +123,7 @@ export function AdminView({ theme, onToggleTheme, onExitToApp }: AdminViewProps)
   const [statusBanner, setStatusBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Curriculum & Topic Editor State
+  const [curriculumSemesterFilter, setCurriculumSemesterFilter] = useState<'all' | SemesterId>('all');
   const [selectedLessonId, setSelectedLessonId] = useState('u1-l1');
   const [lessonDraft, setLessonDraft] = useState<{
     title: string;
@@ -136,6 +140,7 @@ export function AdminView({ theme, onToggleTheme, onExitToApp }: AdminViewProps)
 
   // Questions Filters & Editor State
   const [qFilters, setQFilters] = useState({
+    semesterId: '' as '' | SemesterId,
     unitId: '',
     lessonId: '',
     topicId: '',
@@ -148,6 +153,7 @@ export function AdminView({ theme, onToggleTheme, onExitToApp }: AdminViewProps)
   const [editingQuestion, setEditingQuestion] = useState<Question | null>(null);
   const [creatingQuestion, setCreatingQuestion] = useState(false);
   const [newQuestionDraft, setNewQuestionDraft] = useState({
+    semesterId: 'sem1' as SemesterId,
     unitId: 'u1',
     lessonId: 'u1-l1',
     topicId: 'u1-l1-t1',
@@ -187,6 +193,7 @@ export function AdminView({ theme, onToggleTheme, onExitToApp }: AdminViewProps)
 
   const loadQuestionsOnly = useCallback(async () => {
     const res = await api.adminQuestions({
+      semesterId: qFilters.semesterId || undefined,
       unitId: qFilters.unitId || undefined,
       lessonId: qFilters.lessonId || undefined,
       topicId: qFilters.topicId || undefined,
@@ -234,10 +241,19 @@ export function AdminView({ theme, onToggleTheme, onExitToApp }: AdminViewProps)
   }, [isAuthed, qFilters, loadQuestionsOnly]);
 
   // Sync selected lesson draft whenever lesson selection or curriculum changes
-  const allLessons: Array<{ unitId: string; unitOrder: number; lesson: Lesson }> = adminCurriculum
-    ? adminCurriculum.units.flatMap((u) => u.lessons.map((l) => ({ unitId: u.id, unitOrder: u.order, lesson: l })))
+  const allLessons: Array<{ semesterId: SemesterId; unitId: string; unitOrder: number; lesson: Lesson }> = adminCurriculum
+    ? adminCurriculum.units.flatMap((u) =>
+        u.lessons.map((l) => ({ semesterId: u.semesterId, unitId: u.id, unitOrder: u.order, lesson: l }))
+      )
     : [];
-  const currentLessonEntry = allLessons.find((x) => x.lesson.id === selectedLessonId) ?? allLessons[0] ?? null;
+  const filteredCurriculumLessons =
+    curriculumSemesterFilter === 'all'
+      ? allLessons
+      : allLessons.filter((x) => x.semesterId === curriculumSemesterFilter);
+  const currentLessonEntry =
+    filteredCurriculumLessons.find((x) => x.lesson.id === selectedLessonId) ??
+    filteredCurriculumLessons[0] ??
+    null;
   const currentLesson = currentLessonEntry?.lesson ?? null;
 
   useEffect(() => {
@@ -415,6 +431,7 @@ export function AdminView({ theme, onToggleTheme, onExitToApp }: AdminViewProps)
     try {
       await api.adminUpdateQuestion(editingQuestion.id, {
         prompt: editingQuestion.prompt,
+        semesterId: editingQuestion.semesterId,
         unitId: editingQuestion.unitId,
         lessonId: editingQuestion.lessonId,
         topicId: editingQuestion.topicId,
@@ -436,6 +453,7 @@ export function AdminView({ theme, onToggleTheme, onExitToApp }: AdminViewProps)
     e.preventDefault();
     try {
       const payload: Partial<Question> = {
+        semesterId: newQuestionDraft.semesterId,
         unitId: newQuestionDraft.unitId,
         lessonId: newQuestionDraft.lessonId,
         topicId: newQuestionDraft.topicId,
@@ -708,7 +726,7 @@ export function AdminView({ theme, onToggleTheme, onExitToApp }: AdminViewProps)
                     </div>
                   </div>
                   <div className="bg-white dark:bg-[#141e22] rounded-2xl border border-slate-200 dark:border-slate-800 p-4">
-                    <div className="text-xs text-slate-500 dark:text-slate-400">الأسئلة الأصلية المحفوظة</div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400">الأسئلة الأصلية (ف1)</div>
                     <div dir="ltr" className="font-mono text-2xl font-bold tabular-nums text-emerald-700 dark:text-emerald-400 mt-1 text-right">
                       {overview.importReport.totalOriginalQuestions} / {overview.importReport.targetOriginalQuestions}
                     </div>
@@ -717,11 +735,13 @@ export function AdminView({ theme, onToggleTheme, onExitToApp }: AdminViewProps)
                     </div>
                   </div>
                   <div className="bg-white dark:bg-[#141e22] rounded-2xl border border-slate-200 dark:border-slate-800 p-4">
-                    <div className="text-xs text-slate-500 dark:text-slate-400">كتاب التقييمات الرسمي</div>
-                    <div className="font-mono text-2xl font-bold tabular-nums text-amber-700 dark:text-amber-400 mt-1">
-                      {overview.importReport.totalAssessmentQuestions}
+                    <div className="text-xs text-slate-500 dark:text-slate-400">أسئلة كتاب الطالب الرسمي</div>
+                    <div className="font-mono text-2xl font-bold tabular-nums text-[#134e5e] dark:text-[#7ac2d4] mt-1">
+                      {overview.importReport.totalOfficialTextbookQuestions}
                     </div>
-                    <div className="text-xs text-slate-500 mt-0.5">بانتظار رفع الملف (88 ص)</div>
+                    <div className="text-xs text-slate-500 mt-0.5">
+                      كتب التقييمات بانتظار الرفع ({overview.importReport.totalAssessmentQuestions})
+                    </div>
                   </div>
                   <div className="bg-white dark:bg-[#141e22] rounded-2xl border border-slate-200 dark:border-slate-800 p-4">
                     <div className="text-xs text-slate-500 dark:text-slate-400">الطلاب المسجلون / المحاولات</div>
@@ -734,6 +754,33 @@ export function AdminView({ theme, onToggleTheme, onExitToApp }: AdminViewProps)
                   </div>
                 </section>
 
+                {/* Per-semester Summary Cards */}
+                {overview.importReport.bySemester && overview.importReport.bySemester.length > 0 && (
+                  <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {overview.importReport.bySemester.map((sem) => (
+                      <div
+                        key={sem.id}
+                        className="bg-white dark:bg-[#141e22] rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-2"
+                      >
+                        <h3 className="font-display font-bold text-base text-slate-900 dark:text-white">
+                          {sem.title}
+                        </h3>
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-300 font-mono tabular-nums">
+                          <span>{sem.totalUnits} وحدات</span>
+                          <span>{sem.totalLessons} درساً</span>
+                          <span>{sem.totalTopics} موضوعاً</span>
+                          <span className="font-bold text-[#134e5e] dark:text-[#7ac2d4]">
+                            {sem.totalQuestions} سؤالاً
+                          </span>
+                        </div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400">
+                          أصلي: {sem.originalQuestions} · كتاب الطالب: {sem.officialTextbookQuestions} · إضافي: {sem.additionalQuestions} · تقييمات: {sem.assessmentQuestions}
+                        </div>
+                      </div>
+                    ))}
+                  </section>
+                )}
+
                 {/* Source Manifest */}
                 <section className="bg-white dark:bg-[#141e22] rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
                   <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 font-display font-bold text-lg text-slate-900 dark:text-white">
@@ -745,7 +792,10 @@ export function AdminView({ theme, onToggleTheme, onExitToApp }: AdminViewProps)
                         <div className="flex flex-wrap items-start justify-between gap-3">
                           <div className="space-y-1">
                             <div className="text-xs text-slate-500 dark:text-slate-400">
-                              أولوية {src.sourcePriority} · {src.academicYear} · <span dir="ltr">{src.filename}</span>
+                              <span className="font-semibold text-[#b5652b] dark:text-[#e59862]">
+                                {SEMESTER_SHORT_LABELS[src.semesterId] ?? src.semesterId}
+                              </span>{' '}
+                              · أولوية {src.sourcePriority} · {src.academicYear} · <span dir="ltr">{src.filename}</span>
                             </div>
                             <h3 className="font-display font-bold text-base text-slate-900 dark:text-white">
                               {src.title}
@@ -755,10 +805,12 @@ export function AdminView({ theme, onToggleTheme, onExitToApp }: AdminViewProps)
                             className={`text-xs font-semibold ${
                               src.status === 'processed'
                                 ? 'text-emerald-700 dark:text-emerald-400'
-                                : 'text-amber-700 dark:text-amber-300'
+                                : src.status === 'partially_processed'
+                                  ? 'text-[#134e5e] dark:text-[#7ac2d4]'
+                                  : 'text-amber-700 dark:text-amber-300'
                             }`}
                           >
-                            {src.status === 'processed' ? '✓ تمت المعالجة' : 'بانتظار الرفع'} ·{' '}
+                            {SOURCE_STATUS_LABELS[src.status] ?? src.status} ·{' '}
                             <span dir="ltr" className="font-mono tabular-nums inline-block">
                               {src.processedPages}/{src.totalPages}
                             </span>{' '}
@@ -787,15 +839,17 @@ export function AdminView({ theme, onToggleTheme, onExitToApp }: AdminViewProps)
                 {/* Per-lesson Coverage Table */}
                 <section className="bg-white dark:bg-[#141e22] rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
                   <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 font-display font-bold text-lg text-slate-900 dark:text-white">
-                    توزيع الدروس والموضوعات والأسئلة (12 درساً)
+                    توزيع الدروس والموضوعات والأسئلة ({overview.importReport.totalLessons} درساً في الفصلين)
                   </div>
                   <div className="overflow-x-auto">
-                    <table className="w-full text-xs sm:text-sm border-collapse min-w-[680px]">
+                    <table className="w-full text-xs sm:text-sm border-collapse min-w-[740px]">
                       <thead className="bg-slate-50 dark:bg-slate-900/50 border-b border-slate-200 dark:border-slate-700">
                         <tr>
                           <th className="text-right p-3">الدرس</th>
+                          <th className="text-center p-3">الفصل</th>
                           <th className="text-center p-3">الموضوعات</th>
                           <th className="text-center p-3">أصلي</th>
+                          <th className="text-center p-3">رسمي</th>
                           <th className="text-center p-3">إضافي</th>
                           <th className="text-center p-3">اختيار</th>
                           <th className="text-center p-3">صح/خطأ</th>
@@ -810,8 +864,12 @@ export function AdminView({ theme, onToggleTheme, onExitToApp }: AdminViewProps)
                             <td className="p-3 font-sans text-right text-slate-900 dark:text-white">
                               و{row.unitOrder}: {row.lessonTitle}
                             </td>
+                            <td className="p-3 font-sans text-center text-xs text-[#b5652b] dark:text-[#e59862]">
+                              {row.semesterId === 'sem2' ? 'ف2' : 'ف1'}
+                            </td>
                             <td className="p-3 text-center text-[#134e5e] dark:text-[#7ac2d4]">{row.topicsCount}</td>
                             <td className="p-3 text-center text-emerald-700 dark:text-emerald-400">{row.originalCount}</td>
+                            <td className="p-3 text-center text-[#134e5e] dark:text-[#7ac2d4]">{row.officialTextbookCount ?? 0}</td>
                             <td className="p-3 text-center">{row.additionalCount}</td>
                             <td className="p-3 text-center">{row.mcqCount}</td>
                             <td className="p-3 text-center">{row.tfCount}</td>
@@ -866,21 +924,45 @@ export function AdminView({ theme, onToggleTheme, onExitToApp }: AdminViewProps)
                 {/* Left sidebar: lesson selector + topic list + reorder */}
                 <aside className="lg:col-span-4 space-y-4">
                   <div className="bg-white dark:bg-[#141e22] rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+                    <label htmlFor="admin-curr-semester" className="block text-xs font-semibold text-slate-600 dark:text-slate-400">
+                      الفصل الدراسي
+                    </label>
+                    <select
+                      id="admin-curr-semester"
+                      value={curriculumSemesterFilter}
+                      onChange={(e) => {
+                        const nextSem = e.target.value as 'all' | SemesterId;
+                        setCurriculumSemesterFilter(nextSem);
+                        const firstLesson =
+                          nextSem === 'all'
+                            ? allLessons[0]
+                            : allLessons.find((x) => x.semesterId === nextSem);
+                        if (firstLesson) {
+                          setSelectedLessonId(firstLesson.lesson.id);
+                          setSelectedTopicId(null);
+                        }
+                      }}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0f171a] text-sm"
+                    >
+                      <option value="all">كلا الفصلين الدراسيين</option>
+                      <option value="sem1">الفصل الدراسي الأول</option>
+                      <option value="sem2">الفصل الدراسي الثاني</option>
+                    </select>
                     <label htmlFor="admin-lesson-select" className="block text-xs font-semibold text-slate-600 dark:text-slate-400">
                       اختر الدرس لتحرير محتواه وموضوعاته
                     </label>
                     <select
                       id="admin-lesson-select"
-                      value={selectedLessonId}
+                      value={currentLesson.id}
                       onChange={(e) => {
                         setSelectedLessonId(e.target.value);
                         setSelectedTopicId(null);
                       }}
                       className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0f171a] text-sm"
                     >
-                      {allLessons.map(({ unitOrder, lesson }) => (
+                      {filteredCurriculumLessons.map(({ semesterId, unitOrder, lesson }) => (
                         <option key={lesson.id} value={lesson.id}>
-                          و{unitOrder} · د{lesson.order}: {lesson.title}
+                          {semesterId === 'sem2' ? 'ف2' : 'ف1'} · و{unitOrder} · د{lesson.order}: {lesson.title}
                         </option>
                       ))}
                     </select>
@@ -1285,7 +1367,7 @@ export function AdminView({ theme, onToggleTheme, onExitToApp }: AdminViewProps)
                       </button>
                       <button
                         type="button"
-                        onClick={() => api.adminExportFile('json')}
+                        onClick={() => api.adminExportFile('json', qFilters.semesterId || undefined)}
                         className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-600 text-xs font-medium"
                       >
                         <Download className="w-4 h-4" />
@@ -1293,7 +1375,7 @@ export function AdminView({ theme, onToggleTheme, onExitToApp }: AdminViewProps)
                       </button>
                       <button
                         type="button"
-                        onClick={() => api.adminExportFile('csv')}
+                        onClick={() => api.adminExportFile('csv', qFilters.semesterId || undefined)}
                         className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-600 text-xs font-medium"
                       >
                         <Download className="w-4 h-4" />
@@ -1314,6 +1396,7 @@ export function AdminView({ theme, onToggleTheme, onExitToApp }: AdminViewProps)
                             const entry = allLessons.find((x) => x.lesson.id === e.target.value);
                             setNewQuestionDraft((prev) => ({
                               ...prev,
+                              semesterId: entry?.semesterId ?? 'sem1',
                               unitId: entry?.unitId ?? 'u1',
                               lessonId: e.target.value,
                               topicId: entry?.lesson.topics[0]?.id ?? '',
@@ -1321,9 +1404,9 @@ export function AdminView({ theme, onToggleTheme, onExitToApp }: AdminViewProps)
                           }}
                           className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#141e22]"
                         >
-                          {allLessons.map(({ unitOrder, lesson }) => (
+                          {allLessons.map(({ semesterId, unitOrder, lesson }) => (
                             <option key={lesson.id} value={lesson.id}>
-                              و{unitOrder}: {lesson.title}
+                              {semesterId === 'sem2' ? 'ف2' : 'ف1'} · و{unitOrder}: {lesson.title}
                             </option>
                           ))}
                         </select>
@@ -1448,7 +1531,7 @@ export function AdminView({ theme, onToggleTheme, onExitToApp }: AdminViewProps)
 
                 {/* Filter Bar & Question List */}
                 <section className="bg-white dark:bg-[#141e22] rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-                  <div className="p-4 border-b border-slate-200 dark:border-slate-800 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2 text-xs">
+                  <div className="p-4 border-b border-slate-200 dark:border-slate-800 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-xs">
                     <input
                       type="search"
                       placeholder="بحث في نص السؤال..."
@@ -1457,14 +1540,34 @@ export function AdminView({ theme, onToggleTheme, onExitToApp }: AdminViewProps)
                       className="col-span-2 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0f171a]"
                     />
                     <select
+                      aria-label="تصفية الأسئلة حسب الفصل"
+                      value={qFilters.semesterId}
+                      onChange={(e) =>
+                        setQFilters((p) => ({
+                          ...p,
+                          semesterId: e.target.value as '' | SemesterId,
+                          unitId: '',
+                          lessonId: '',
+                          topicId: '',
+                        }))
+                      }
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0f171a]"
+                    >
+                      <option value="">كلا الفصلين</option>
+                      <option value="sem1">الفصل الأول</option>
+                      <option value="sem2">الفصل الثاني</option>
+                    </select>
+                    <select
                       value={qFilters.unitId}
                       onChange={(e) => setQFilters((p) => ({ ...p, unitId: e.target.value, lessonId: '', topicId: '' }))}
                       className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0f171a]"
                     >
                       <option value="">كل الوحدات</option>
-                      {adminCurriculum.units.map((u) => (
-                        <option key={u.id} value={u.id}>و{u.order}: {u.title}</option>
-                      ))}
+                      {adminCurriculum.units
+                        .filter((u) => !qFilters.semesterId || u.semesterId === qFilters.semesterId)
+                        .map((u) => (
+                          <option key={u.id} value={u.id}>و{u.order}: {u.title}</option>
+                        ))}
                     </select>
                     <select
                       value={qFilters.lessonId}
@@ -1473,7 +1576,11 @@ export function AdminView({ theme, onToggleTheme, onExitToApp }: AdminViewProps)
                     >
                       <option value="">كل الدروس</option>
                       {allLessons
-                        .filter((x) => !qFilters.unitId || x.unitId === qFilters.unitId)
+                        .filter(
+                          (x) =>
+                            (!qFilters.semesterId || x.semesterId === qFilters.semesterId) &&
+                            (!qFilters.unitId || x.unitId === qFilters.unitId)
+                        )
                         .map(({ unitOrder, lesson }) => (
                           <option key={lesson.id} value={lesson.id}>و{unitOrder}-د{lesson.order}: {lesson.title}</option>
                         ))}
@@ -1495,6 +1602,7 @@ export function AdminView({ theme, onToggleTheme, onExitToApp }: AdminViewProps)
                     >
                       <option value="">كل المصادر</option>
                       <option value="original">الأسئلة الأصلية (168)</option>
+                      <option value="official_textbook">كتاب الطالب الرسمي</option>
                       <option value="derived_supplementary">الأسئلة الإضافية</option>
                       <option value="ai_generated">مولد ذكياً</option>
                     </select>
@@ -1505,6 +1613,10 @@ export function AdminView({ theme, onToggleTheme, onExitToApp }: AdminViewProps)
                       <li key={q.id} className="p-4 text-sm flex items-start justify-between gap-4">
                         <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 font-mono">
+                            <span className="font-sans font-semibold text-[#b5652b] dark:text-[#e59862]">
+                              {SEMESTER_SHORT_LABELS[q.semesterId] ?? q.semesterId}
+                            </span>
+                            <span>·</span>
                             <span>{q.id}</span>
                             <span>·</span>
                             <span>{q.lessonId} / {q.topicId}</span>
@@ -1689,6 +1801,7 @@ export function AdminView({ theme, onToggleTheme, onExitToApp }: AdminViewProps)
                       const entry = allLessons.find((x) => x.lesson.id === e.target.value);
                       setEditingQuestion({
                         ...editingQuestion,
+                        semesterId: entry?.semesterId ?? editingQuestion.semesterId,
                         unitId: entry?.unitId ?? editingQuestion.unitId,
                         lessonId: e.target.value,
                         topicId: entry?.lesson.topics[0]?.id ?? editingQuestion.topicId,
@@ -1696,9 +1809,9 @@ export function AdminView({ theme, onToggleTheme, onExitToApp }: AdminViewProps)
                     }}
                     className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0f171a] text-xs"
                   >
-                    {allLessons.map(({ unitOrder, lesson }) => (
+                    {allLessons.map(({ semesterId, unitOrder, lesson }) => (
                       <option key={lesson.id} value={lesson.id}>
-                        و{unitOrder}: {lesson.title}
+                        {semesterId === 'sem2' ? 'ف2' : 'ف1'} · و{unitOrder}: {lesson.title}
                       </option>
                     ))}
                   </select>

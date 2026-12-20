@@ -53,7 +53,7 @@ export function createInitialStore(): DataStoreSchema {
     role: 'student',
     isDemo: true,
     grade: 'الصف الثاني الثانوي',
-    semester: 'الفصل الدراسي الأول',
+    semester: 'الفصلان الدراسيان الأول والثاني',
     createdAt: now,
   };
   const adminUser: StoredUser = {
@@ -88,9 +88,9 @@ export function createInitialStore(): DataStoreSchema {
         actorName: 'نظام الاستيراد الأولي',
         action: 'SOURCE_INITIAL_IMPORT',
         entityType: 'SourceDocument',
-        entityId: 'src-user-supplementary',
+        entityId: 'src-moe-student-book-part2',
         summary:
-          'استيراد 18/18 صفحة من الملف التكميلي المرفق وبناء 31 موضوعاً تعليمياً واستخراج 168 سؤالاً أصلياً حرفياً + 120 سؤالاً إضافياً مدققاً. كتاب الطالب (127 ص) وكتاب التقييمات (88 ص) بانتظار الرفع.',
+          'تم حفظ الفصل الدراسي الأول كاملاً (3 وحدات، 12 درساً، 31 موضوعاً، 168 سؤالاً أصلياً + 120 إضافياً) وإضافة الفصل الدراسي الثاني من كتاب الطالب الرسمي الجزء الثاني (111/114 صفحة معالجة + 3 مستبعدة، 3 وحدات، 12 درساً، 36 موضوعاً).',
         createdAt: now,
       },
     ],
@@ -194,12 +194,20 @@ export class PersistentStore {
     return this.data.topicStudyStates.find((s) => s.userId === userId && s.topicId === topicId);
   }
 
-  markTopicStudying(userId: string, topicId: string, lessonId: string, unitId: string): TopicStudyStateRecord {
+  markTopicStudying(
+    userId: string,
+    topicId: string,
+    lessonId: string,
+    unitId: string,
+    semesterId?: 'sem1' | 'sem2'
+  ): TopicStudyStateRecord {
     const now = new Date().toISOString();
+    const resolvedSem = semesterId ?? (unitId.startsWith('s2-') ? 'sem2' : 'sem1');
     let rec = this.data.topicStudyStates.find((s) => s.userId === userId && s.topicId === topicId);
     if (!rec) {
       rec = {
         userId,
+        semesterId: resolvedSem,
         topicId,
         lessonId,
         unitId,
@@ -209,18 +217,27 @@ export class PersistentStore {
       };
       this.data.topicStudyStates.push(rec);
     } else {
+      rec.semesterId = rec.semesterId ?? resolvedSem;
       rec.lastStudiedAt = now;
     }
     this.save();
     return rec;
   }
 
-  markTopicContentCompleted(userId: string, topicId: string, lessonId: string, unitId: string): TopicStudyStateRecord {
+  markTopicContentCompleted(
+    userId: string,
+    topicId: string,
+    lessonId: string,
+    unitId: string,
+    semesterId?: 'sem1' | 'sem2'
+  ): TopicStudyStateRecord {
     const now = new Date().toISOString();
+    const resolvedSem = semesterId ?? (unitId.startsWith('s2-') ? 'sem2' : 'sem1');
     let rec = this.data.topicStudyStates.find((s) => s.userId === userId && s.topicId === topicId);
     if (!rec) {
       rec = {
         userId,
+        semesterId: resolvedSem,
         topicId,
         lessonId,
         unitId,
@@ -230,6 +247,7 @@ export class PersistentStore {
       };
       this.data.topicStudyStates.push(rec);
     } else {
+      rec.semesterId = rec.semesterId ?? resolvedSem;
       rec.lastStudiedAt = now;
       if (!rec.contentCompletedAt) {
         rec.contentCompletedAt = now;

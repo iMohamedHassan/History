@@ -86,7 +86,7 @@ export function LessonHomeView({
     );
   }
 
-  const { unit, lesson, stats, prevLesson, nextLesson, lessonExams } = data;
+  const { semester, unit, lesson, stats, prevLesson, nextLesson, lessonExams } = data;
   const nextStudyTopic =
     lesson.topics.find((t) => !t.mastery.contentCompleted) ?? lesson.topics[0];
   const readingPercent =
@@ -100,6 +100,8 @@ export function LessonHomeView({
           المنهج
         </button>
         <span>‹</span>
+        <span>{semester?.title ?? ''}</span>
+        <span>‹</span>
         <span>الوحدة {unit.order}: {unit.title}</span>
         <span>‹</span>
         <span className="text-slate-800 dark:text-slate-200">الدرس {lesson.order}</span>
@@ -110,7 +112,7 @@ export function LessonHomeView({
         <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-6">
           <div className="space-y-3 max-w-3xl">
             <div className="text-xs font-semibold text-[#b5652b] dark:text-[#e59862]">
-              الوحدة {unit.order} · الدرس {lesson.order}
+              {semester?.title ? `${semester.title} · ` : ''}الوحدة {unit.order} · الدرس {lesson.order}
             </div>
             <h1 className="text-2xl sm:text-3xl font-display font-bold text-slate-900 dark:text-white leading-snug">
               {lesson.title}

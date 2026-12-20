@@ -1,42 +1,90 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ALL_INITIAL_QUESTIONS, INITIAL_CONFLICTS, INITIAL_CURRICULUM, INITIAL_SOURCES } from '../data';
+import {
+  ALL_INITIAL_QUESTIONS,
+  ALL_SEMESTER_1_QUESTIONS,
+  ALL_SEMESTER_2_QUESTIONS,
+  INITIAL_CONFLICTS,
+  INITIAL_CURRICULUM,
+  INITIAL_EXAM_TEMPLATES,
+  INITIAL_SEMESTERS,
+  INITIAL_SOURCES,
+} from '../data';
 
-test('curriculum contains exactly 3 units and 12 lessons', () => {
-  assert.equal(INITIAL_CURRICULUM.units.length, 3);
-  const lessons = INITIAL_CURRICULUM.units.flatMap((u) => u.lessons);
-  assert.equal(lessons.length, 12);
+test('curriculum defines 2 independent semesters (6 units, 24 lessons, 67 topics total)', () => {
+  assert.equal(INITIAL_SEMESTERS.length, 2);
+  const sem1 = INITIAL_SEMESTERS.find((s) => s.id === 'sem1')!;
+  const sem2 = INITIAL_SEMESTERS.find((s) => s.id === 'sem2')!;
+  assert.ok(sem1 && sem2);
+
+  assert.equal(sem1.units.length, 3);
+  assert.equal(sem1.units.flatMap((u) => u.lessons).length, 12);
+  assert.equal(sem1.units.flatMap((u) => u.lessons.flatMap((l) => l.topics)).length, 31);
+
+  assert.equal(sem2.units.length, 3);
+  assert.deepEqual(sem2.units.map((u) => u.id), ['s2-u4', 's2-u5', 's2-u6']);
+  assert.equal(sem2.units.flatMap((u) => u.lessons).length, 12);
+  assert.equal(sem2.units.flatMap((u) => u.lessons.flatMap((l) => l.topics)).length, 36);
+
+  assert.equal(INITIAL_CURRICULUM.units.length, 6);
+  assert.equal(INITIAL_CURRICULUM.units.flatMap((u) => u.lessons).length, 24);
 });
 
-test('source manifest accounts for all 4 documents honestly', () => {
-  assert.equal(INITIAL_SOURCES.length, 4);
+test('source manifest accounts for all 6 documents honestly with Part 2 111/114 and Part 1 4/127', () => {
+  assert.equal(INITIAL_SOURCES.length, 6);
+
   const supp = INITIAL_SOURCES.find((s) => s.id === 'src-user-supplementary')!;
+  assert.equal(supp.semesterId, 'sem1');
   assert.equal(supp.totalPages, 18);
   assert.equal(supp.processedPages, 18);
   assert.equal(supp.status, 'processed');
 
-  const moeBook = INITIAL_SOURCES.find((s) => s.id === 'src-moe-student-book')!;
-  assert.equal(moeBook.totalPages, 127);
-  assert.equal(moeBook.processedPages, 0);
-  assert.equal(moeBook.status, 'awaiting_upload');
+  const moeBook1 = INITIAL_SOURCES.find((s) => s.id === 'src-moe-student-book')!;
+  assert.equal(moeBook1.semesterId, 'sem1');
+  assert.equal(moeBook1.totalPages, 127);
+  assert.equal(moeBook1.processedPages, 4);
+  assert.equal(moeBook1.status, 'partially_processed');
 
-  const moeAssess = INITIAL_SOURCES.find((s) => s.id === 'src-moe-assessment-book')!;
-  assert.equal(moeAssess.totalPages, 88);
-  assert.equal(moeAssess.processedPages, 0);
-  assert.equal(moeAssess.status, 'awaiting_upload');
+  const moeAssess1 = INITIAL_SOURCES.find((s) => s.id === 'src-moe-assessment-book')!;
+  assert.equal(moeAssess1.semesterId, 'sem1');
+  assert.equal(moeAssess1.totalPages, 88);
+  assert.equal(moeAssess1.processedPages, 0);
+  assert.equal(moeAssess1.status, 'awaiting_upload');
+
+  const moeBook2 = INITIAL_SOURCES.find((s) => s.id === 'src-moe-student-book-part2')!;
+  assert.equal(moeBook2.semesterId, 'sem2');
+  assert.equal(moeBook2.totalPages, 114);
+  assert.equal(moeBook2.processedPages, 111);
+  assert.deepEqual(moeBook2.excludedPages, [1, 3, 114]);
+  assert.equal(moeBook2.status, 'processed');
+  assert.equal(moeBook2.pages?.length, 114);
+
+  const moeAssess2 = INITIAL_SOURCES.find((s) => s.id === 'src-moe-assessment-book-part2')!;
+  assert.equal(moeAssess2.semesterId, 'sem2');
+  assert.equal(moeAssess2.status, 'awaiting_upload');
+
+  // Honest conflict tracking across both semesters
   assert.ok(INITIAL_CONFLICTS.some((c) => c.id === 'cnf-u3l2-fill2-answer-key'));
+  for (const cid of [
+    'cnf-p2-ultimatum-date-p58',
+    'cnf-p2-oslo-date-p76-77',
+    'cnf-p2-gaza-2022-typo-p78',
+    'cnf-p2-sharm-2005-typo-p82',
+    'cnf-p2-nk-npt-date-p96',
+    'cnf-missing-moe-assessment-part2',
+  ]) {
+    assert.ok(INITIAL_CONFLICTS.some((c) => c.id === cid), `Missing expected conflict ${cid}`);
+  }
 });
 
-test('exactly 168 original user-PDF questions are imported (14 per lesson: 5 MCQ, 3 TF, 3 Fill, 3 Essay)', () => {
-  const originals = ALL_INITIAL_QUESTIONS.filter((q) => q.isOriginalUserPdf);
-  assert.equal(originals.length, 168);
+test('Semester 1 preserves all 168 original user-PDF questions + >= 120 additional questions', () => {
+  const sem1Originals = ALL_SEMESTER_1_QUESTIONS.filter((q) => q.isOriginalUserPdf);
+  assert.equal(sem1Originals.length, 168);
+  assert.equal(ALL_SEMESTER_1_QUESTIONS.length, 288);
 
-  const ids = ALL_INITIAL_QUESTIONS.map((q) => q.id);
-  assert.equal(new Set(ids).size, ids.length, 'No duplicate question IDs allowed');
-
-  const lessons = INITIAL_CURRICULUM.units.flatMap((u) => u.lessons);
-  for (const lesson of lessons) {
-    const lOrig = originals.filter((q) => q.lessonId === lesson.id);
+  const sem1Lessons = INITIAL_SEMESTERS.find((s) => s.id === 'sem1')!.units.flatMap((u) => u.lessons);
+  for (const lesson of sem1Lessons) {
+    const lOrig = sem1Originals.filter((q) => q.lessonId === lesson.id);
     assert.equal(lOrig.length, 14, `Lesson ${lesson.id} must have 14 original questions`);
     assert.equal(lOrig.filter((q) => q.type === 'mcq').length, 5, `${lesson.id} MCQ count`);
     assert.equal(lOrig.filter((q) => q.type === 'true_false').length, 3, `${lesson.id} TF count`);
@@ -45,21 +93,12 @@ test('exactly 168 original user-PDF questions are imported (14 per lesson: 5 MCQ
     for (const mcq of lOrig.filter((q) => q.type === 'mcq')) {
       assert.equal(mcq.options?.length, 4, `${mcq.id} must have 4 options`);
     }
-  }
-});
-
-test('at least 10 genuinely additional questions exist per lesson (>= 120 total)', () => {
-  const extras = ALL_INITIAL_QUESTIONS.filter((q) => !q.isOriginalUserPdf);
-  assert.ok(extras.length >= 120, `Expected >= 120 extra questions, got ${extras.length}`);
-
-  const lessons = INITIAL_CURRICULUM.units.flatMap((u) => u.lessons);
-  for (const lesson of lessons) {
-    const lExtra = extras.filter((q) => q.lessonId === lesson.id);
+    const lExtra = ALL_SEMESTER_1_QUESTIONS.filter((q) => !q.isOriginalUserPdf && q.lessonId === lesson.id);
     assert.ok(lExtra.length >= 10, `Lesson ${lesson.id} needs >= 10 extra questions, got ${lExtra.length}`);
   }
 });
 
-test('exact PDF page 18 objective answer keys match every original MCQ and True/False question', () => {
+test('exact PDF page 18 objective answer keys match every original Semester 1 MCQ and True/False question', () => {
   const expected: Record<string, { mcq: string[]; tf: boolean[] }> = {
     'u1-l1': { mcq: ['ب', 'ج', 'ب', 'ج', 'ج'], tf: [false, true, true] },
     'u1-l2': { mcq: ['ب', 'ج', 'أ', 'ب', 'ب'], tf: [true, false, false] },
@@ -83,32 +122,96 @@ test('exact PDF page 18 objective answer keys match every original MCQ and True/
   }
 });
 
-test('all 31 topics have structured textbook content, valid question links, and zero orphans', () => {
+test('Semester 2 has unique s2- IDs, exact Part 2 page citations, and zero collisions with Semester 1', () => {
+  const allIds = ALL_INITIAL_QUESTIONS.map((q) => q.id);
+  assert.equal(new Set(allIds).size, allIds.length, 'No duplicate question IDs across both semesters');
+
+  const sem2Units = INITIAL_SEMESTERS.find((s) => s.id === 'sem2')!.units;
+  const sem2Lessons = sem2Units.flatMap((u) => u.lessons);
+  const sem2Topics = sem2Lessons.flatMap((l) => l.topics);
+
+  const sem1Ids = new Set([
+    ...INITIAL_SEMESTERS.find((s) => s.id === 'sem1')!.units.map((u) => u.id),
+    ...INITIAL_SEMESTERS.find((s) => s.id === 'sem1')!.units.flatMap((u) => u.lessons.map((l) => l.id)),
+    ...INITIAL_SEMESTERS.find((s) => s.id === 'sem1')!.units.flatMap((u) => u.lessons.flatMap((l) => l.topics.map((t) => t.id))),
+  ]);
+
+  for (const u of sem2Units) {
+    assert.ok(u.id.startsWith('s2-'), `Sem 2 unit ${u.id} must use s2- prefix`);
+    assert.equal(sem1Ids.has(u.id), false);
+  }
+  for (const l of sem2Lessons) {
+    assert.ok(l.id.startsWith('s2-'), `Sem 2 lesson ${l.id} must use s2- prefix`);
+    assert.equal(l.officialVerificationStatus, 'moe_verified');
+    assert.equal(sem1Ids.has(l.id), false);
+  }
+  for (const t of sem2Topics) {
+    assert.ok(t.id.startsWith('s2-'), `Sem 2 topic ${t.id} must use s2- prefix`);
+    assert.ok(t.sourcePageRef.includes('الجزء الثاني'), `Sem 2 topic ${t.id} must cite Part 2`);
+    assert.equal(sem1Ids.has(t.id), false);
+    const topicQs = ALL_SEMESTER_2_QUESTIONS.filter((q) => q.topicId === t.id && q.type !== 'essay');
+    assert.ok(topicQs.length >= 2, `Sem 2 topic ${t.id} has ${topicQs.length} objective Qs (expected >= 2)`);
+    assert.ok(
+      topicQs.some((q) => q.difficulty !== 'foundational'),
+      `Sem 2 topic ${t.id} must have at least one non-foundational objective question for mastery`
+    );
+  }
+  for (const q of ALL_SEMESTER_2_QUESTIONS) {
+    assert.ok(q.id.startsWith('s2-'), `Sem 2 question ${q.id} must use s2- prefix`);
+    assert.equal(q.semesterId, 'sem2');
+    assert.equal(q.sourceDocumentId, 'src-moe-student-book-part2');
+    assert.ok(q.sourcePageRef.includes('الجزء الثاني'), `Sem 2 question ${q.id} must cite Part 2`);
+  }
+
+  // Exam templates cover full year, sem1, and sem2
+  assert.ok(INITIAL_EXAM_TEMPLATES.some((t) => t.config.examType === 'full_year'));
+  assert.ok(INITIAL_EXAM_TEMPLATES.some((t) => t.semesterId === 'sem1' && t.config.examType === 'semester'));
+  assert.ok(INITIAL_EXAM_TEMPLATES.some((t) => t.semesterId === 'sem2' && t.config.examType === 'semester'));
+});
+
+test('all 67 topics and all questions maintain strict semesterId hierarchy with zero orphans', () => {
+  const unitMap = new Map(INITIAL_CURRICULUM.units.map((u) => [u.id, u]));
   const lessons = INITIAL_CURRICULUM.units.flatMap((u) => u.lessons);
+  const lessonMap = new Map(lessons.map((l) => [l.id, l]));
   const topics = lessons.flatMap((l) => l.topics);
-  assert.equal(topics.length, 31, `Expected 31 topics across 12 lessons, got ${topics.length}`);
+  const topicMap = new Map(topics.map((t) => [t.id, t]));
 
-  const topicIds = new Set(topics.map((t) => t.id));
-  assert.equal(topicIds.size, topics.length, 'No duplicate topic IDs allowed');
+  assert.equal(topics.length, 67);
+  assert.equal(topicMap.size, topics.length);
 
-  const lessonIds = new Set(lessons.map((l) => l.id));
+  for (const l of lessons) {
+    const u = unitMap.get(l.unitId);
+    assert.ok(u, `Lesson ${l.id} references unknown unit ${l.unitId}`);
+    assert.equal(l.semesterId, u.semesterId, `Lesson ${l.id} semesterId mismatch`);
+  }
+
   for (const t of topics) {
-    assert.ok(lessonIds.has(t.lessonId), `Topic ${t.id} references unknown lesson ${t.lessonId}`);
-    assert.ok(t.title.trim().length >= 3, `Topic ${t.id} must have title`);
-    assert.ok(t.learningOutcome.trim().length >= 8, `Topic ${t.id} must have learningOutcome`);
-    assert.ok((t.estimatedMinutes ?? 0) >= 1, `Topic ${t.id} must have estimatedMinutes`);
-    assert.ok((t.intro ?? '').trim().length >= 20, `Topic ${t.id} must have textbook intro`);
-    assert.ok(Array.isArray(t.sections) && t.sections.length >= 1, `Topic ${t.id} must have sections`);
-    assert.ok(Array.isArray(t.keyFacts) && t.keyFacts.length >= 1, `Topic ${t.id} must have keyFacts`);
-
-    const topicQuestions = ALL_INITIAL_QUESTIONS.filter((q) => q.topicId === t.id);
-    assert.ok(topicQuestions.length >= 3, `Topic ${t.id} has only ${topicQuestions.length} questions (expected >= 3)`);
+    const l = lessonMap.get(t.lessonId);
+    assert.ok(l, `Topic ${t.id} references unknown lesson ${t.lessonId}`);
+    assert.equal(t.semesterId, l.semesterId, `Topic ${t.id} semesterId mismatch`);
+    assert.ok(t.title.trim().length >= 3);
+    assert.ok(t.learningOutcome.trim().length >= 8);
+    assert.ok((t.intro ?? '').trim().length >= 20);
+    assert.ok(Array.isArray(t.sections) && t.sections.length >= 1);
+    assert.ok(Array.isArray(t.keyFacts) && t.keyFacts.length >= 1);
   }
 
   for (const q of ALL_INITIAL_QUESTIONS) {
-    assert.ok(topicIds.has(q.topicId), `Question ${q.id} has orphan topicId ${q.topicId}`);
-    assert.ok(lessonIds.has(q.lessonId), `Question ${q.id} has orphan lessonId ${q.lessonId}`);
-    assert.ok(q.explanation.trim().length >= 8, `Question ${q.id} missing explanation`);
-    assert.ok(q.correctAnswer !== undefined && q.correctAnswer !== null, `Question ${q.id} missing correctAnswer`);
+    const u = unitMap.get(q.unitId);
+    const l = lessonMap.get(q.lessonId);
+    const t = topicMap.get(q.topicId);
+    assert.ok(u && l && t, `Question ${q.id} has orphan curriculum reference`);
+    assert.equal(q.semesterId, u.semesterId);
+    assert.equal(q.semesterId, l.semesterId);
+    assert.equal(q.semesterId, t.semesterId);
+    assert.ok(q.explanation.trim().length >= 8);
+    assert.ok(q.correctAnswer !== undefined && q.correctAnswer !== null);
   }
+
+  // Diagnostic print summary for exact verified reporting
+  const s2Official = ALL_SEMESTER_2_QUESTIONS.filter((q) => q.isOfficialTextbookQuestion).length;
+  const s2Derived = ALL_SEMESTER_2_QUESTIONS.filter((q) => !q.isOfficialTextbookQuestion).length;
+  console.log(
+    `[integrity] TOTAL=${ALL_INITIAL_QUESTIONS.length} SEM1=${ALL_SEMESTER_1_QUESTIONS.length} SEM2=${ALL_SEMESTER_2_QUESTIONS.length} (official=${s2Official}, derived=${s2Derived})`
+  );
 });

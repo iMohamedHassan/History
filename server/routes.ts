@@ -12,6 +12,8 @@ import type {
   PublicQuestion,
   Question,
   QuestionAttempt,
+  SemesterId,
+  SemesterProgressSummary,
   Topic,
   TopicMasteryRecord,
   UserProfile,
@@ -29,6 +31,7 @@ import {
   evaluateObjectiveAnswer,
   orderQuestionsPedagogically,
   selectBalancedExamQuestions,
+  selectBalancedFullYearExamQuestions,
   shuffleArray,
 } from './domain/scoring';
 import { isDemoModeEnabled, store } from './store';
@@ -87,14 +90,26 @@ function requireAdmin(req: AuthedRequest, res: Response, next: NextFunction) {
   next();
 }
 
+function getSemesterTitle(semesterId?: SemesterId | 'all'): string {
+  if (semesterId === 'sem2') return 'الفصل الدراسي الثاني';
+  if (semesterId === 'all') return 'العام الدراسي الكامل';
+  return 'الفصل الدراسي الأول';
+}
+
+function parseSemesterQuery(val: string | undefined): SemesterId | undefined {
+  return val === 'sem1' || val === 'sem2' ? val : undefined;
+}
+
 function toPublicQuestion(
   q: Question,
   userId?: string,
   includeStatus = false
 ): PublicQuestion {
+  const semId: SemesterId = q.semesterId ?? (q.unitId.startsWith('s2-') ? 'sem2' : 'sem1');
   const pub: PublicQuestion = {
     id: q.id,
     curriculumId: q.curriculumId,
+    semesterId: semId,
     unitId: q.unitId,
     lessonId: q.lessonId,
     topicId: q.topicId,
@@ -115,6 +130,7 @@ function toPublicQuestion(
     verificationStatus: q.verificationStatus,
     publicationStatus: q.publicationStatus,
     isOriginalUserPdf: q.isOriginalUserPdf,
+    isOfficialTextbookQuestion: q.isOfficialTextbookQuestion,
   };
 
   if (includeStatus && userId) {
@@ -140,25 +156,41 @@ function toPublicQuestion(
   return pub;
 }
 
-function getAllLessonsFlat() {
-  return store.state.curriculum.units.flatMap((u) =>
-    u.lessons.map((l) => ({ unit: u, lesson: l }))
-  );
+function getAllLessonsFlat(semesterId?: SemesterId) {
+  return store.state.curriculum.units
+    .filter((u) => !semesterId || u.semesterId === semesterId)
+    .flatMap((u) => u.lessons.map((l) => ({ unit: u, lesson: l })));
 }
 
-function getAllTopicsFlat() {
-  return store.state.curriculum.units.flatMap((u) =>
-    u.lessons.flatMap((l) => l.topics.map((t) => ({ unit: u, lesson: l, topic: t })))
-  );
+function getAllTopicsFlat(semesterId?: SemesterId) {
+  return store.state.curriculum.units
+    .filter((u) => !semesterId || u.semesterId === semesterId)
+    .flatMap((u) =>
+      u.lessons.flatMap((l) => l.topics.map((t) => ({ unit: u, lesson: l, topic: t })))
+    );
 }
 
-function validateCurriculumLink(unitId: string, lessonId: string, topicId: string): string | null {
+function validateCurriculumLink(
+  unitId: string,
+  lessonId: string,
+  topicId: string,
+  expectedSemesterId?: SemesterId
+): string | null {
   const unit = store.state.curriculum.units.find((u) => u.id === unitId);
   if (!unit) return 'الوحدة المحددة غير موجودة.';
+  if (expectedSemesterId && unit.semesterId !== expectedSemesterId) {
+    return 'الوحدة المحددة لا تنتمي إلى الفصل الدراسي المطلوب.';
+  }
   const lesson = unit.lessons.find((l) => l.id === lessonId);
   if (!lesson) return 'الدرس المحدد لا ينتمي إلى هذه الوحدة.';
+  if (lesson.semesterId !== unit.semesterId) {
+    return 'تعارض في ارتباط الدرس بالفصل الدراسي.';
+  }
   const topic = lesson.topics.find((t) => t.id === topicId);
   if (!topic) return 'الموضوع المحدد لا ينتمي إلى هذا الدرس.';
+  if (topic.semesterId !== unit.semesterId) {
+    return 'تعارض في ارتباط الموضوع بالفصل الدراسي.';
+  }
   return null;
 }
 
@@ -353,7 +385,7 @@ export function buildApiRouter(): Router {
         if (topic.published === false) continue;
         totalTopicsCount++;
         const studyState = store.getTopicStudyState(userId, topic.id);
-        const m = computeTopicMastery(topic.id, lesson.id, unit.id, userAttempts, qMap, Date.now(), studyState);
+        const m = computeTopicMastery(topic.id, lesson.id, unit.id, userAttempts, qMap, Date.now(), studyState, unit.semesterId);
         topicMasteries.set(topic.id, m);
         if (m.learningState !== 'not_started') studiedTopicsCount++;
         if (m.contentCompleted) contentCompletedTopicsCount++;
@@ -378,6 +410,8 @@ export function buildApiRouter(): Router {
       const hasAnyActivity = answeredInLesson > 0 || topicMs.some((m) => m.learningState !== 'not_started');
       if (hasAnyActivity) {
         lessonsInProgress.push({
+          semesterId: unit.semesterId,
+          semesterTitle: getSemesterTitle(unit.semesterId),
           lessonId: lesson.id,
           unitId: unit.id,
           title: lesson.title,
@@ -402,6 +436,8 @@ export function buildApiRouter(): Router {
       const found = getAllTopicsFlat().find((x) => x.topic.id === latest.topicId);
       if (found) {
         lastStudied = {
+          semesterId: found.unit.semesterId,
+          semesterTitle: getSemesterTitle(found.unit.semesterId),
           lessonId: found.lesson.id,
           lessonTitle: found.lesson.title,
           topicId: found.topic.id,
@@ -414,7 +450,9 @@ export function buildApiRouter(): Router {
       }
     }
 
-    const mistakesOpenCount = buildMistakesList(userId).filter((m) => !m.cleared).length;
+    const allMistakes = buildMistakesList(userId);
+    const openMistakes = allMistakes.filter((m) => !m.cleared);
+    const mistakesOpenCount = openMistakes.length;
     const bookmarksCount = store.state.bookmarks.filter((b) => b.userId === userId).length;
     const nowMs = Date.now();
     const dueRevisionCount = Array.from(topicMasteries.values()).filter(
@@ -434,6 +472,8 @@ export function buildApiRouter(): Router {
       }).length;
       return {
         id: u.id,
+        semesterId: u.semesterId,
+        semesterTitle: getSemesterTitle(u.semesterId),
         order: u.order,
         title: u.title,
         totalLessons: u.lessons.length,
@@ -447,14 +487,60 @@ export function buildApiRouter(): Router {
       };
     });
 
+    const bySemester: SemesterProgressSummary[] = store.state.curriculum.semesters.map((sem) => {
+      const semUnits = store.state.curriculum.units.filter((u) => u.semesterId === sem.id);
+      const semLessons = semUnits.flatMap((u) => u.lessons.filter((l) => l.published));
+      const semTopics = semLessons.flatMap((l) => l.topics.filter((t) => t.published !== false));
+      const semTopicMs = semTopics.map((t) => topicMasteries.get(t.id)).filter(Boolean) as TopicMasteryRecord[];
+      const semQs = publishedQuestions.filter((q) => q.semesterId === sem.id);
+      const semAnswered = semQs.filter((q) => uniqueAnswered.has(q.id)).length;
+      const semAttempts = userAttempts.filter((a) => (a.semesterId ?? (a.unitId.startsWith('s2-') ? 'sem2' : 'sem1')) === sem.id);
+      const semObj = semAttempts.filter((a) => a.isCorrect !== null);
+      const semCorrect = semObj.filter((a) => a.isCorrect === true).length;
+      const completedLessons = semLessons.filter((l) => {
+        const ms = l.topics.filter((t) => t.published !== false).map((t) => topicMasteries.get(t.id)).filter(Boolean) as TopicMasteryRecord[];
+        return ms.length > 0 && ms.every((m) => m.masteryLevel === 'mastered');
+      }).length;
+      const masteredTopics = semTopicMs.filter((m) => m.learningState === 'mastered').length;
+      const contentCompletedTopics = semTopicMs.filter((m) => m.contentCompleted).length;
+      const studiedTopics = semTopicMs.filter((m) => m.learningState !== 'not_started').length;
+      const completionPercent =
+        semTopics.length > 0
+          ? Math.round(((contentCompletedTopics + masteredTopics) / (semTopics.length * 2)) * 100)
+          : 0;
+      return {
+        id: sem.id,
+        order: sem.order,
+        title: sem.title,
+        shortTitle: sem.shortTitle,
+        officialPartLabel: sem.officialPartLabel,
+        totalUnits: semUnits.length,
+        totalLessons: semLessons.length,
+        completedLessons,
+        totalTopics: semTopics.length,
+        studiedTopics,
+        contentCompletedTopics,
+        masteredTopics,
+        totalQuestions: semQs.length,
+        answeredQuestions: semAnswered,
+        totalAttempts: semAttempts.length,
+        accuracyPercent: semObj.length > 0 ? Math.round((semCorrect / semObj.length) * 100) : 0,
+        completionPercent,
+        mistakesOpenCount: openMistakes.filter((m) => m.question.semesterId === sem.id).length,
+      };
+    });
+
     const weakTopics = Array.from(topicMasteries.values())
       .filter((m) => m.attemptsCount > 0 && m.accuracyPercent < 75)
       .sort((a, b) => a.accuracyPercent - b.accuracyPercent)
-      .slice(0, 4)
+      .slice(0, 6)
       .map((m) => {
         const found = allLessons.find((x) => x.lesson.id === m.lessonId);
         const topic = found?.lesson.topics.find((t) => t.id === m.topicId);
+        const semId = found?.unit.semesterId ?? 'sem1';
         return {
+          semesterId: semId,
+          semesterTitle: getSemesterTitle(semId),
           topicId: m.topicId,
           topicTitle: topic?.title ?? m.topicId,
           lessonId: m.lessonId,
@@ -470,7 +556,8 @@ export function buildApiRouter(): Router {
       recommendedNext = {
         actionType: 'continue_topic',
         title: `متابعة دراسة: ${lastStudied.topicTitle}`,
-        description: `ضمن الدرس: ${lastStudied.lessonTitle}`,
+        description: `${lastStudied.semesterTitle} — ${lastStudied.lessonTitle}`,
+        semesterId: lastStudied.semesterId,
         lessonId: lastStudied.lessonId,
         topicId: lastStudied.topicId,
       };
@@ -481,11 +568,17 @@ export function buildApiRouter(): Router {
           actionType: 'practice_topic',
           title: `تطبيق أسئلة الموضوع: ${lastStudied.topicTitle}`,
           description: 'أتممت قراءة الشرح — حان وقت التدريب المتدرج لترسيخ الفهم.',
+          semesterId: lastStudied.semesterId,
           lessonId: lastStudied.lessonId,
           topicId: lastStudied.topicId,
         };
       } else {
-        const nextUnstudied = getAllTopicsFlat().find((x) => {
+        // Stay inside the same semester first before suggesting the next semester
+        const sameSemNext = getAllTopicsFlat(lastStudied.semesterId).find((x) => {
+          const tm = topicMasteries.get(x.topic.id);
+          return x.topic.published !== false && (!tm || tm.learningState === 'not_started');
+        });
+        const anyNext = sameSemNext ?? getAllTopicsFlat().find((x) => {
           const tm = topicMasteries.get(x.topic.id);
           return x.topic.published !== false && (!tm || tm.learningState === 'not_started');
         });
@@ -495,19 +588,21 @@ export function buildApiRouter(): Router {
             title: 'مراجعة دفتر الأخطاء',
             description: `لديك ${mistakesOpenCount} أسئلة تحتاج إلى إعادة محاولة وإثبات إتقان.`,
           };
-        } else if (nextUnstudied) {
+        } else if (anyNext) {
           recommendedNext = {
             actionType: 'continue_topic',
-            title: `انتقل إلى الموضوع التالي: ${nextUnstudied.topic.title}`,
-            description: `الوحدة ${nextUnstudied.unit.order} — ${nextUnstudied.lesson.title}`,
-            lessonId: nextUnstudied.lesson.id,
-            topicId: nextUnstudied.topic.id,
+            title: `انتقل إلى الموضوع التالي: ${anyNext.topic.title}`,
+            description: `${getSemesterTitle(anyNext.unit.semesterId)} · الوحدة ${anyNext.unit.order} — ${anyNext.lesson.title}`,
+            semesterId: anyNext.unit.semesterId,
+            lessonId: anyNext.lesson.id,
+            topicId: anyNext.topic.id,
           };
         } else {
           recommendedNext = {
             actionType: 'lesson_assessment',
             title: 'اختبار شامل للدرس',
             description: 'تحقق من إتقانك لجميع موضوعات الدرس.',
+            semesterId: lastStudied.semesterId,
             lessonId: lastStudied.lessonId,
           };
         }
@@ -519,13 +614,14 @@ export function buildApiRouter(): Router {
         description: `لديك ${mistakesOpenCount} أسئلة تحتاج إلى إثبات إتقان عبر محاولات مستقلة.`,
       };
     } else {
-      const firstLesson = allLessons[0]?.lesson;
-      const firstTopic = firstLesson?.topics[0];
+      const firstPair = allLessons[0];
+      const firstTopic = firstPair?.lesson.topics[0];
       recommendedNext = {
         actionType: 'start_lesson',
         title: firstTopic ? `ابدأ بالدرس الأول: ${firstTopic.title}` : 'ابدأ دراسة المنهج',
         description: 'ادرس شرح الموضوع بوضوح، ثم تدرّب على أسئلته المتدرجة.',
-        lessonId: firstLesson?.id,
+        semesterId: firstPair?.unit.semesterId,
+        lessonId: firstPair?.lesson.id,
         topicId: firstTopic?.id,
       };
     }
@@ -556,6 +652,7 @@ export function buildApiRouter(): Router {
             answeredCount: s.answeredIds.length,
             totalCount: s.questionIds.length,
             kind: s.mode === 'topic' ? ('topic' as const) : ('practice' as const),
+            semesterId: s.semesterId,
           };
         }),
       ...store.state.examAttempts
@@ -569,6 +666,7 @@ export function buildApiRouter(): Router {
           answeredCount: Object.keys(e.answers).length,
           totalCount: e.questionIds.length,
           kind: 'exam' as const,
+          semesterId: e.semesterId,
         })),
     ]
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
@@ -577,8 +675,10 @@ export function buildApiRouter(): Router {
     const summary: DashboardSummary = {
       user: req.user!,
       curriculumTitle: store.state.curriculum.title,
+      academicYear: store.state.curriculum.academicYear,
       totalQuestions: publishedQuestions.length,
       totalOriginalQuestions: publishedQuestions.filter((q) => q.isOriginalUserPdf).length,
+      totalOfficialTextbookQuestions: publishedQuestions.filter((q) => q.isOfficialTextbookQuestion).length,
       totalAdditionalQuestions: publishedQuestions.filter(
         (q) => q.sourceClassification === 'derived_supplementary' || q.sourceClassification === 'ai_generated'
       ).length,
@@ -595,9 +695,10 @@ export function buildApiRouter(): Router {
       mistakesOpenCount,
       bookmarksCount,
       dueRevisionCount,
+      bySemester,
       lastStudied,
       units: unitsSummary,
-      lessonsInProgress: lessonsInProgress.slice(0, 4),
+      lessonsInProgress: lessonsInProgress.slice(0, 6),
       weakTopics,
       recommendedNext,
       recentSessions,
@@ -609,12 +710,13 @@ export function buildApiRouter(): Router {
 
   router.get('/curriculum', requireAuth, (req: AuthedRequest, res) => {
     const userId = req.user!.id;
+    const semFilter = parseSemesterQuery(req.query.semesterId as string | undefined);
     const publishedQuestions = store.state.questions.filter((q) => q.publicationStatus === 'published');
     const userAttempts = store.state.attempts.filter((a) => a.userId === userId);
     const uniqueAnswered = new Set(userAttempts.map((a) => a.questionId));
     const qMap = getQuestionMap();
 
-    const units = store.state.curriculum.units.map((u) => ({
+    const mapUnit = (u: (typeof store.state.curriculum.units)[number]) => ({
       ...u,
       lessons: u.lessons
         .filter((l) => l.published)
@@ -624,7 +726,7 @@ export function buildApiRouter(): Router {
           const lObj = userAttempts.filter((a) => a.lessonId === l.id && a.isCorrect !== null);
           const lCorrect = lObj.filter((a) => a.isCorrect === true).length;
           const topicMs = activeTopics.map((t) =>
-            computeTopicMastery(t.id, l.id, u.id, userAttempts, qMap, Date.now(), store.getTopicStudyState(userId, t.id))
+            computeTopicMastery(t.id, l.id, u.id, userAttempts, qMap, Date.now(), store.getTopicStudyState(userId, t.id), u.semesterId)
           );
           const studiedTopics = topicMs.filter((m) => m.learningState !== 'not_started').length;
           const contentCompletedTopics = topicMs.filter((m) => m.contentCompleted).length;
@@ -633,6 +735,7 @@ export function buildApiRouter(): Router {
             ...l,
             topics: activeTopics.map((t, idx) => ({
               id: t.id,
+              semesterId: t.semesterId ?? u.semesterId,
               lessonId: t.lessonId,
               order: t.order ?? idx + 1,
               title: t.title,
@@ -647,6 +750,7 @@ export function buildApiRouter(): Router {
               l.estimatedMinutes ?? activeTopics.reduce((sum, t) => sum + (t.estimatedMinutes ?? 5), 0),
             questionCount: lQs.length,
             originalQuestionCount: lQs.filter((q) => q.isOriginalUserPdf).length,
+            officialTextbookQuestionCount: lQs.filter((q) => q.isOfficialTextbookQuestion).length,
             answeredCount: lQs.filter((q) => uniqueAnswered.has(q.id)).length,
             accuracyPercent: lObj.length > 0 ? Math.round((lCorrect / lObj.length) * 100) : 0,
             studiedTopicsCount: studiedTopics,
@@ -661,12 +765,44 @@ export function buildApiRouter(): Router {
                   : 'not_started',
           };
         }),
-    }));
+    });
+
+    const enrichedSemesters = store.state.curriculum.semesters
+      .filter((s) => !semFilter || s.id === semFilter)
+      .map((s) => {
+        const semUnits = store.state.curriculum.units
+          .filter((u) => u.semesterId === s.id)
+          .map(mapUnit);
+        const semLessons = semUnits.flatMap((u) => u.lessons);
+        const totalTopics = semLessons.reduce((sum, l) => sum + l.totalTopicsCount, 0);
+        const completedTopics = semLessons.reduce((sum, l) => sum + l.contentCompletedTopicsCount, 0);
+        const masteredTopics = semLessons.reduce((sum, l) => sum + l.masteredTopicsCount, 0);
+        const totalQuestions = semLessons.reduce((sum, l) => sum + l.questionCount, 0);
+        const answeredQuestions = semLessons.reduce((sum, l) => sum + l.answeredCount, 0);
+        return {
+          ...s,
+          units: semUnits,
+          stats: {
+            totalUnits: semUnits.length,
+            totalLessons: semLessons.length,
+            totalTopics,
+            completedTopics,
+            masteredTopics,
+            totalQuestions,
+            answeredQuestions,
+            completionPercent:
+              totalTopics > 0 ? Math.round(((completedTopics + masteredTopics) / (totalTopics * 2)) * 100) : 0,
+          },
+        };
+      });
+
+    const flatUnits = enrichedSemesters.flatMap((s) => s.units);
 
     res.json({
       curriculum: {
         ...store.state.curriculum,
-        units,
+        semesters: enrichedSemesters,
+        units: flatUnits,
       },
     });
   });
@@ -674,15 +810,18 @@ export function buildApiRouter(): Router {
   router.get('/lessons/:lessonId', requireAuth, (req: AuthedRequest, res) => {
     const userId = req.user!.id;
     const allLessons = getAllLessonsFlat();
-    const idx = allLessons.findIndex((x) => x.lesson.id === req.params.lessonId);
-    if (idx < 0) {
+    const current = allLessons.find((x) => x.lesson.id === req.params.lessonId);
+    if (!current) {
       return res.status(404).json({ error: 'الدرس غير موجود.' });
     }
-    const { unit, lesson } = allLessons[idx];
-    const prevLesson = idx > 0 ? { id: allLessons[idx - 1].lesson.id, title: allLessons[idx - 1].lesson.title } : null;
+    const { unit, lesson } = current;
+    // Strictly keep prev/next lesson navigation inside the SAME semester
+    const semLessons = getAllLessonsFlat(unit.semesterId);
+    const idx = semLessons.findIndex((x) => x.lesson.id === lesson.id);
+    const prevLesson = idx > 0 ? { id: semLessons[idx - 1].lesson.id, title: semLessons[idx - 1].lesson.title } : null;
     const nextLesson =
-      idx < allLessons.length - 1
-        ? { id: allLessons[idx + 1].lesson.id, title: allLessons[idx + 1].lesson.title }
+      idx < semLessons.length - 1
+        ? { id: semLessons[idx + 1].lesson.id, title: semLessons[idx + 1].lesson.title }
         : null;
 
     const qMap = getQuestionMap();
@@ -700,7 +839,7 @@ export function buildApiRouter(): Router {
     const activeTopics = lesson.topics.filter((t) => t.published !== false);
     const topicProgress = activeTopics.map((t, i) => {
       const studyState = store.getTopicStudyState(userId, t.id);
-      const mastery = computeTopicMastery(t.id, lesson.id, unit.id, userAttempts, qMap, Date.now(), studyState);
+      const mastery = computeTopicMastery(t.id, lesson.id, unit.id, userAttempts, qMap, Date.now(), studyState, unit.semesterId);
       return {
         ...t,
         order: t.order ?? i + 1,
@@ -727,7 +866,8 @@ export function buildApiRouter(): Router {
       }));
 
     res.json({
-      unit: { id: unit.id, order: unit.order, title: unit.title },
+      semester: { id: unit.semesterId, title: getSemesterTitle(unit.semesterId) },
+      unit: { id: unit.id, semesterId: unit.semesterId, order: unit.order, title: unit.title },
       lesson: {
         ...lesson,
         estimatedMinutes:
@@ -740,7 +880,8 @@ export function buildApiRouter(): Router {
       stats: {
         totalQuestions: lQs.length,
         originalQuestions: lQs.filter((q) => q.isOriginalUserPdf).length,
-        additionalQuestions: lQs.filter((q) => !q.isOriginalUserPdf).length,
+        officialTextbookQuestions: lQs.filter((q) => q.isOfficialTextbookQuestion).length,
+        additionalQuestions: lQs.filter((q) => !q.isOriginalUserPdf && !q.isOfficialTextbookQuestion).length,
         answeredUnique: lQs.filter((q) => uniqueAnswered.has(q.id)).length,
         contentCompletedTopics: topicProgress.filter((t) => t.mastery.contentCompleted).length,
         masteredTopics: topicProgress.filter((t) => t.mastery.learningState === 'mastered').length,
@@ -756,28 +897,32 @@ export function buildApiRouter(): Router {
   router.get('/topics/:topicId', requireAuth, (req: AuthedRequest, res) => {
     const userId = req.user!.id;
     const allTopics = getAllTopicsFlat().filter((x) => x.topic.published !== false);
-    const idx = allTopics.findIndex((x) => x.topic.id === req.params.topicId);
-    if (idx < 0) {
+    const current = allTopics.find((x) => x.topic.id === req.params.topicId);
+    if (!current) {
       return res.status(404).json({ error: 'الموضوع غير موجود.' });
     }
-    const { unit, lesson, topic } = allTopics[idx];
+    const { unit, lesson, topic } = current;
     const lessonTopics = lesson.topics.filter((t) => t.published !== false);
     const topicIndexInLesson = lessonTopics.findIndex((t) => t.id === topic.id);
 
-    const prevItem = idx > 0 ? allTopics[idx - 1] : null;
-    const nextItem = idx < allTopics.length - 1 ? allTopics[idx + 1] : null;
+    // Strictly scope prev/next topic navigation inside the SAME semester
+    const semTopics = getAllTopicsFlat(unit.semesterId).filter((x) => x.topic.published !== false);
+    const idx = semTopics.findIndex((x) => x.topic.id === topic.id);
+    const prevItem = idx > 0 ? semTopics[idx - 1] : null;
+    const nextItem = idx < semTopics.length - 1 ? semTopics[idx + 1] : null;
 
     const userAttempts = store.state.attempts.filter((a) => a.userId === userId && a.topicId === topic.id);
     const studyState = store.getTopicStudyState(userId, topic.id);
     const qMap = getQuestionMap();
-    const mastery = computeTopicMastery(topic.id, lesson.id, unit.id, userAttempts, qMap, Date.now(), studyState);
+    const mastery = computeTopicMastery(topic.id, lesson.id, unit.id, userAttempts, qMap, Date.now(), studyState, unit.semesterId);
 
     const topicQuestions = store.state.questions.filter(
       (q) => q.topicId === topic.id && q.publicationStatus === 'published'
     );
 
     res.json({
-      unit: { id: unit.id, order: unit.order, title: unit.title },
+      semester: { id: unit.semesterId, title: getSemesterTitle(unit.semesterId) },
+      unit: { id: unit.id, semesterId: unit.semesterId, order: unit.order, title: unit.title },
       lesson: { id: lesson.id, order: lesson.order, title: lesson.title, sourcePages: lesson.sourcePages },
       topic: { ...topic, order: topic.order ?? topicIndexInLesson + 1, estimatedMinutes: topic.estimatedMinutes ?? 5 },
       topicIndex: topicIndexInLesson + 1,
@@ -798,8 +943,9 @@ export function buildApiRouter(): Router {
   router.post('/topics/:topicId/start', requireAuth, (req: AuthedRequest, res) => {
     const found = getAllTopicsFlat().find((x) => x.topic.id === req.params.topicId);
     if (!found) return res.status(404).json({ error: 'الموضوع غير موجود.' });
-    const rec = store.markTopicStudying(req.user!.id, found.topic.id, found.lesson.id, found.unit.id);
+    const rec = store.markTopicStudying(req.user!.id, found.topic.id, found.lesson.id, found.unit.id, found.unit.semesterId);
     emitLearningEvent(req.user!.id, 'topic_started', {
+      semesterId: found.unit.semesterId,
       topicId: found.topic.id,
       lessonId: found.lesson.id,
     });
@@ -812,7 +958,8 @@ export function buildApiRouter(): Router {
       userAttempts,
       getQuestionMap(),
       Date.now(),
-      rec
+      rec,
+      found.unit.semesterId
     );
     res.json({ studyState: rec, mastery });
   });
@@ -821,8 +968,9 @@ export function buildApiRouter(): Router {
     const found = getAllTopicsFlat().find((x) => x.topic.id === req.params.topicId);
     if (!found) return res.status(404).json({ error: 'الموضوع غير موجود.' });
     // Marks reading content completed ONLY — NEVER marks topic mastered!
-    const rec = store.markTopicContentCompleted(req.user!.id, found.topic.id, found.lesson.id, found.unit.id);
+    const rec = store.markTopicContentCompleted(req.user!.id, found.topic.id, found.lesson.id, found.unit.id, found.unit.semesterId);
     emitLearningEvent(req.user!.id, 'topic_content_completed', {
+      semesterId: found.unit.semesterId,
       topicId: found.topic.id,
       lessonId: found.lesson.id,
     });
@@ -835,7 +983,8 @@ export function buildApiRouter(): Router {
       userAttempts,
       getQuestionMap(),
       Date.now(),
-      rec
+      rec,
+      found.unit.semesterId
     );
     res.json({ studyState: rec, mastery });
   });
@@ -846,6 +995,7 @@ export function buildApiRouter(): Router {
   router.get('/questions', requireAuth, (req: AuthedRequest, res) => {
     const userId = req.user!.id;
     const {
+      semesterId,
       unitId,
       lessonId,
       topicId,
@@ -855,15 +1005,18 @@ export function buildApiRouter(): Router {
       status,
       search,
     } = req.query as Record<string, string | undefined>;
+    const semFilter = parseSemesterQuery(semesterId);
 
     let list = store.state.questions.filter((q) => q.publicationStatus === 'published');
+    if (semFilter) list = list.filter((q) => q.semesterId === semFilter);
     if (unitId) list = list.filter((q) => q.unitId === unitId);
     if (lessonId) list = list.filter((q) => q.lessonId === lessonId);
     if (topicId) list = list.filter((q) => q.topicId === topicId);
     if (type) list = list.filter((q) => q.type === type);
     if (difficulty) list = list.filter((q) => q.difficulty === difficulty);
     if (source === 'original') list = list.filter((q) => q.isOriginalUserPdf);
-    if (source === 'additional') list = list.filter((q) => !q.isOriginalUserPdf);
+    if (source === 'official_textbook') list = list.filter((q) => q.isOfficialTextbookQuestion);
+    if (source === 'additional') list = list.filter((q) => !q.isOriginalUserPdf && !q.isOfficialTextbookQuestion);
     if (source === 'assessment') list = list.filter((q) => q.sourceClassification === 'moe_assessment_book');
     if (search && search.trim()) {
       const needle = normalizeArabic(search.trim());
@@ -901,7 +1054,8 @@ export function buildApiRouter(): Router {
   // =========================================================
   router.post('/practice/sessions', requireAuth, (req: AuthedRequest, res) => {
     const userId = req.user!.id;
-    const { lessonId, unitId, mode = 'lesson', topicId, onlyUnanswered } = req.body ?? {};
+    const { lessonId, unitId, mode = 'lesson', topicId, onlyUnanswered, semesterId } = req.body ?? {};
+    const semFilter = parseSemesterQuery(typeof semesterId === 'string' ? semesterId : undefined);
     const published = store.state.questions.filter((q) => q.publicationStatus === 'published');
 
     let pool: Question[] = [];
@@ -912,16 +1066,20 @@ export function buildApiRouter(): Router {
       // Strictly questions from THIS topic only, ordered pedagogically
       pool = orderQuestionsPedagogically(published.filter((q) => q.topicId === topicId));
     } else if (mode === 'mistakes') {
-      const mistakeIds = new Set(buildMistakesList(userId).filter((m) => !m.cleared).map((m) => m.question.id));
+      const mistakeIds = new Set(
+        buildMistakesList(userId)
+          .filter((m) => !m.cleared && (!semFilter || m.question.semesterId === semFilter))
+          .map((m) => m.question.id)
+      );
       pool = published.filter((q) => mistakeIds.has(q.id));
     } else if (mode === 'bookmarks') {
       const bmIds = new Set(store.state.bookmarks.filter((b) => b.userId === userId).map((b) => b.questionId));
-      pool = published.filter((q) => bmIds.has(q.id));
+      pool = published.filter((q) => bmIds.has(q.id) && (!semFilter || q.semesterId === semFilter));
     } else if (mode === 'revision') {
       const userAttempts = store.state.attempts.filter((a) => a.userId === userId);
       const qMap = getQuestionMap();
       const dueTopics = new Set<string>();
-      for (const { unit, lesson } of getAllLessonsFlat()) {
+      for (const { unit, lesson } of getAllLessonsFlat(semFilter)) {
         for (const t of lesson.topics) {
           const m = computeTopicMastery(
             t.id,
@@ -930,16 +1088,17 @@ export function buildApiRouter(): Router {
             userAttempts,
             qMap,
             Date.now(),
-            store.getTopicStudyState(userId, t.id)
+            store.getTopicStudyState(userId, t.id),
+            unit.semesterId
           );
           if (m.masteryLevel === 'needs_revision' || (m.nextReviewAt && new Date(m.nextReviewAt).getTime() <= Date.now())) {
             dueTopics.add(t.id);
           }
         }
       }
-      pool = published.filter((q) => dueTopics.has(q.topicId));
+      pool = published.filter((q) => dueTopics.has(q.topicId) && (!semFilter || q.semesterId === semFilter));
       if (pool.length === 0) {
-        pool = published.slice(0, 10);
+        pool = published.filter((q) => !semFilter || q.semesterId === semFilter).slice(0, 10);
       }
       pool = orderQuestionsPedagogically(shuffleArray(pool).slice(0, 12));
     } else if (lessonId) {
@@ -947,7 +1106,9 @@ export function buildApiRouter(): Router {
     } else if (unitId) {
       pool = orderQuestionsPedagogically(published.filter((q) => q.unitId === unitId));
     } else {
-      pool = orderQuestionsPedagogically(published.slice(0, 15));
+      pool = orderQuestionsPedagogically(
+        published.filter((q) => !semFilter || q.semesterId === semFilter).slice(0, 15)
+      );
     }
 
     if (onlyUnanswered) {
@@ -962,9 +1123,11 @@ export function buildApiRouter(): Router {
 
     const effectiveMode = topicId && mode === 'lesson' ? 'topic' : mode;
     const now = new Date().toISOString();
+    const resolvedSem: SemesterId | undefined = semFilter ?? pool[0]?.semesterId;
     const session = {
       id: `ps-${crypto.randomUUID().slice(0, 8)}`,
       userId,
+      semesterId: resolvedSem,
       lessonId: lessonId ?? pool[0]?.lessonId,
       unitId: unitId ?? pool[0]?.unitId,
       topicId: effectiveMode === 'topic' ? topicId : undefined,
@@ -1040,6 +1203,7 @@ export function buildApiRouter(): Router {
     const attempt: QuestionAttempt = {
       id: `att-${crypto.randomUUID().slice(0, 10)}`,
       userId,
+      semesterId: question.semesterId,
       questionId: question.id,
       lessonId: question.lessonId,
       unitId: question.unitId,
@@ -1074,13 +1238,14 @@ export function buildApiRouter(): Router {
               : session.mode === 'topic'
                 ? 'topic_practice_completed'
                 : 'lesson_practice_completed',
-            { sessionId: session.id, lessonId: session.lessonId, topicId: session.topicId, total: session.questionIds.length }
+            { sessionId: session.id, semesterId: session.semesterId ?? question.semesterId, lessonId: session.lessonId, topicId: session.topicId, total: session.questionIds.length }
           );
         }
       }
     }
 
     emitLearningEvent(userId, 'question_answered', {
+      semesterId: question.semesterId,
       questionId: question.id,
       lessonId: question.lessonId,
       topicId: question.topicId,
@@ -1097,7 +1262,8 @@ export function buildApiRouter(): Router {
       userAttempts,
       qMap,
       Date.now(),
-      store.getTopicStudyState(userId, question.topicId)
+      store.getTopicStudyState(userId, question.topicId),
+      question.semesterId
     );
 
     let misconceptionNote: string | undefined;
@@ -1205,6 +1371,7 @@ export function buildApiRouter(): Router {
         lessonTitle: found?.lesson.title ?? q.lessonId,
         unitTitle: found?.unit.title ?? q.unitId,
         topicTitle: topic?.title ?? q.topicId,
+        semesterTitle: getSemesterTitle(found?.unit.semesterId ?? q.semesterId),
         explanation: q.explanation,
         sourcePageRef: q.sourcePageRef,
         lastStudentAnswer: lastWrong.studentAnswer,
@@ -1214,7 +1381,9 @@ export function buildApiRouter(): Router {
   }
 
   router.get('/mistakes', requireAuth, (req: AuthedRequest, res) => {
-    const items = buildMistakesList(req.user!.id);
+    const semFilter = parseSemesterQuery(req.query.semesterId as string | undefined);
+    const allItems = buildMistakesList(req.user!.id);
+    const items = semFilter ? allItems.filter((i) => i.question.semesterId === semFilter) : allItems;
     res.json({
       openCount: items.filter((i) => !i.cleared).length,
       clearedCount: items.filter((i) => i.cleared).length,
@@ -1224,14 +1393,17 @@ export function buildApiRouter(): Router {
 
   router.get('/bookmarks', requireAuth, (req: AuthedRequest, res) => {
     const userId = req.user!.id;
+    const semFilter = parseSemesterQuery(req.query.semesterId as string | undefined);
     const bms = store.state.bookmarks.filter((b) => b.userId === userId);
     const qMap = getQuestionMap();
     const items = bms
       .map((b) => {
         const q = qMap.get(b.questionId);
         if (!q) return null;
+        if (semFilter && q.semesterId !== semFilter) return null;
         return {
           createdAt: b.createdAt,
+          semesterTitle: getSemesterTitle(q.semesterId),
           question: toPublicQuestion(q, userId, true),
         };
       })
@@ -1262,8 +1434,15 @@ export function buildApiRouter(): Router {
   // =========================================================
   // Examination Engine (No early answer leaks, server-authoritative timer & scoring)
   // =========================================================
-  router.get('/exams/templates', requireAuth, (_req, res) => {
-    res.json({ templates: store.state.examTemplates });
+  router.get('/exams/templates', requireAuth, (req, res) => {
+    const semParam = req.query.semesterId as string | undefined;
+    const templates =
+      semParam === 'sem1' || semParam === 'sem2'
+        ? store.state.examTemplates.filter((t) => t.semesterId === semParam)
+        : semParam === 'all'
+          ? store.state.examTemplates.filter((t) => t.semesterId === 'all')
+          : store.state.examTemplates;
+    res.json({ templates });
   });
 
   router.get('/exams/attempts', requireAuth, (req: AuthedRequest, res) => {
@@ -1273,6 +1452,7 @@ export function buildApiRouter(): Router {
       .sort((a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime())
       .map((e) => ({
         id: e.id,
+        semesterId: e.semesterId ?? (e.examType === 'full_year' ? 'all' : e.config.semesterId ?? 'sem1'),
         title: e.title,
         examType: e.examType,
         questionCount: e.questionIds.length,
@@ -1293,10 +1473,38 @@ export function buildApiRouter(): Router {
     const questionCount = Math.max(5, Math.min(60, Number(cfg.questionCount) || 15));
     const durationMinutes = Math.max(5, Math.min(180, Number(cfg.durationMinutes) || 25));
 
+    // Resolve semester scoping strictly so semester exams never mix semesters
+    let targetSemesterId: SemesterId | 'all' | undefined;
+    if (examType === 'full_year') {
+      targetSemesterId = 'all';
+    } else if (cfg.semesterId === 'sem1' || cfg.semesterId === 'sem2') {
+      targetSemesterId = cfg.semesterId;
+    } else if (cfg.unitIds && cfg.unitIds.length > 0) {
+      const unitSems = Array.from(
+        new Set(
+          cfg.unitIds
+            .map((uid) => store.state.curriculum.units.find((u) => u.id === uid)?.semesterId)
+            .filter(Boolean) as SemesterId[]
+        )
+      );
+      targetSemesterId = unitSems.length === 1 ? unitSems[0] : 'all';
+    } else if (cfg.lessonIds && cfg.lessonIds.length > 0) {
+      const firstLesson = getAllLessonsFlat().find((x) => x.lesson.id === cfg.lessonIds![0]);
+      targetSemesterId = firstLesson?.unit.semesterId ?? 'sem1';
+    } else if (cfg.topicIds && cfg.topicIds.length > 0) {
+      const firstTopic = getAllTopicsFlat().find((x) => x.topic.id === cfg.topicIds![0]);
+      targetSemesterId = firstTopic?.unit.semesterId ?? 'sem1';
+    } else if (examType === 'semester' || examType === 'analytical') {
+      targetSemesterId = 'sem1';
+    }
+
     let pool = store.state.questions.filter(
       (q) => q.publicationStatus === 'published' && q.verificationStatus !== 'rejected'
     );
 
+    if (targetSemesterId === 'sem1' || targetSemesterId === 'sem2') {
+      pool = pool.filter((q) => q.semesterId === targetSemesterId);
+    }
     if (cfg.unitIds && cfg.unitIds.length > 0) {
       pool = pool.filter((q) => cfg.unitIds!.includes(q.unitId));
     }
@@ -1316,19 +1524,30 @@ export function buildApiRouter(): Router {
       pool = pool.filter((q) => q.type !== 'essay');
     }
     if (examType === 'revision') {
-      const mistakeIds = new Set(buildMistakesList(userId).filter((m) => !m.cleared).map((m) => m.question.id));
+      const mistakeIds = new Set(
+        buildMistakesList(userId)
+          .filter((m) => !m.cleared && (!targetSemesterId || targetSemesterId === 'all' || m.question.semesterId === targetSemesterId))
+          .map((m) => m.question.id)
+      );
       const mPool = pool.filter((q) => mistakeIds.has(q.id));
       if (mPool.length >= 3) pool = mPool;
     }
 
-    const activeUnits =
-      cfg.unitIds && cfg.unitIds.length > 0
-        ? cfg.unitIds
-        : examType === 'semester' || examType === 'analytical'
-          ? store.state.curriculum.units.map((u) => u.id)
-          : Array.from(new Set(pool.map((q) => q.unitId)));
+    let selected: Question[];
+    if (examType === 'full_year') {
+      const sems: SemesterId[] =
+        cfg.semesterIds && cfg.semesterIds.length > 0 ? cfg.semesterIds : ['sem1', 'sem2'];
+      selected = selectBalancedFullYearExamQuestions(pool, sems, questionCount);
+    } else {
+      const activeUnits =
+        cfg.unitIds && cfg.unitIds.length > 0
+          ? cfg.unitIds
+          : targetSemesterId === 'sem1' || targetSemesterId === 'sem2'
+            ? store.state.curriculum.units.filter((u) => u.semesterId === targetSemesterId).map((u) => u.id)
+            : Array.from(new Set(pool.map((q) => q.unitId)));
+      selected = selectBalancedExamQuestions(pool, activeUnits, questionCount);
+    }
 
-    const selected = selectBalancedExamQuestions(pool, activeUnits, questionCount);
     if (selected.length === 0) {
       return res.status(400).json({ error: 'لا توجد أسئلة مطابقة لمعايير الاختبار المختارة.' });
     }
@@ -1336,26 +1555,31 @@ export function buildApiRouter(): Router {
     const now = Date.now();
     const title =
       cfg.title?.trim() ||
-      (examType === 'semester'
-        ? 'اختبار الفصل الدراسي الأول الشامل'
-        : examType === 'unit'
-          ? 'اختبار وحدة دراسية'
-          : examType === 'lesson'
-            ? 'تقييم درس'
-            : examType === 'revision'
-              ? 'اختبار مراجعة الأخطاء'
-              : examType === 'analytical'
-                ? 'اختبار تحليلي متقدم'
-                : 'اختبار مخصص');
+      (examType === 'full_year'
+        ? 'اختبار العام الدراسي الشامل'
+        : examType === 'semester'
+          ? `اختبار ${getSemesterTitle(targetSemesterId === 'sem2' ? 'sem2' : 'sem1')} الشامل`
+          : examType === 'unit'
+            ? 'اختبار وحدة دراسية'
+            : examType === 'lesson'
+              ? 'تقييم درس'
+              : examType === 'revision'
+                ? 'اختبار مراجعة الأخطاء'
+                : examType === 'analytical'
+                  ? 'اختبار تحليلي متقدم'
+                  : 'اختبار مخصص');
 
     const attempt: ExamAttempt = {
       id: `ex-${crypto.randomUUID().slice(0, 10)}`,
       userId,
+      semesterId: targetSemesterId ?? 'sem1',
       title,
       examType,
       config: {
         title,
         examType,
+        semesterId: targetSemesterId === 'sem1' || targetSemesterId === 'sem2' ? targetSemesterId : undefined,
+        semesterIds: examType === 'full_year' ? ['sem1', 'sem2'] : undefined,
         unitIds: cfg.unitIds,
         lessonIds: cfg.lessonIds,
         topicIds: cfg.topicIds,
@@ -1453,6 +1677,7 @@ export function buildApiRouter(): Router {
     let essayTotal = 0;
     let essayAnswered = 0;
 
+    const semesterStats = new Map<SemesterId, { total: number; correct: number }>();
     const unitStats = new Map<string, { total: number; correct: number }>();
     const topicStats = new Map<string, { total: number; correct: number }>();
     const typeStats = new Map<string, { total: number; correct: number }>();
@@ -1463,6 +1688,7 @@ export function buildApiRouter(): Router {
     for (const qId of attempt.questionIds) {
       const q = qMap.get(qId);
       if (!q) continue;
+      const qSem: SemesterId = q.semesterId ?? (q.unitId.startsWith('s2-') ? 'sem2' : 'sem1');
       const ans = attempt.answers[qId];
       const isUnanswered =
         ans === undefined ||
@@ -1498,6 +1724,11 @@ export function buildApiRouter(): Router {
           }
         }
 
+        const semS = semesterStats.get(qSem) ?? { total: 0, correct: 0 };
+        semS.total++;
+        if (isCorrect) semS.correct++;
+        semesterStats.set(qSem, semS);
+
         const uS = unitStats.get(q.unitId) ?? { total: 0, correct: 0 };
         uS.total++;
         if (isCorrect) uS.correct++;
@@ -1516,6 +1747,7 @@ export function buildApiRouter(): Router {
         store.state.attempts.push({
           id: `att-${crypto.randomUUID().slice(0, 10)}`,
           userId: attempt.userId,
+          semesterId: qSem,
           questionId: q.id,
           lessonId: q.lessonId,
           unitId: q.unitId,
@@ -1535,6 +1767,7 @@ export function buildApiRouter(): Router {
 
       reviews.push({
         questionId: q.id,
+        semesterId: qSem,
         unitId: q.unitId,
         lessonId: q.lessonId,
         topicId: q.topicId,
@@ -1564,6 +1797,18 @@ export function buildApiRouter(): Router {
       essayTotal,
       essayAnswered,
       objectiveScorePercent,
+      bySemester: (['sem1', 'sem2'] as SemesterId[])
+        .filter((sId) => semesterStats.has(sId))
+        .map((sId) => {
+          const st = semesterStats.get(sId)!;
+          return {
+            semesterId: sId,
+            semesterTitle: getSemesterTitle(sId),
+            total: st.total,
+            correct: st.correct,
+            percent: st.total > 0 ? Math.round((st.correct / st.total) * 100) : 0,
+          };
+        }),
       byUnit: store.state.curriculum.units
         .filter((u) => unitStats.has(u.id))
         .map((u) => {
@@ -1571,6 +1816,7 @@ export function buildApiRouter(): Router {
           return {
             unitId: u.id,
             unitTitle: u.title,
+            semesterId: u.semesterId,
             total: st.total,
             correct: st.correct,
             percent: st.total > 0 ? Math.round((st.correct / st.total) * 100) : 0,
@@ -1602,9 +1848,14 @@ export function buildApiRouter(): Router {
 
     emitLearningEvent(
       attempt.userId,
-      attempt.examType === 'semester' ? 'semester_exam_completed' : 'unit_exam_completed',
+      attempt.examType === 'full_year'
+        ? 'full_year_exam_completed'
+        : attempt.examType === 'semester'
+          ? 'semester_exam_completed'
+          : 'unit_exam_completed',
       {
         examAttemptId: attempt.id,
+        semesterId: attempt.semesterId,
         objectiveScorePercent,
         objectiveTotal,
         objectiveCorrect,
@@ -1619,17 +1870,82 @@ export function buildApiRouter(): Router {
   // =========================================================
   router.get('/progress', requireAuth, (req: AuthedRequest, res) => {
     const userId = req.user!.id;
-    const userAttempts = store.state.attempts.filter((a) => a.userId === userId);
+    const semFilter = parseSemesterQuery(req.query.semesterId as string | undefined);
+    const allUserAttempts = store.state.attempts.filter((a) => a.userId === userId);
+    const userAttempts = semFilter
+      ? allUserAttempts.filter((a) => (a.semesterId ?? (a.unitId.startsWith('s2-') ? 'sem2' : 'sem1')) === semFilter)
+      : allUserAttempts;
     const objAttempts = userAttempts.filter((a) => a.isCorrect !== null);
     const qMap = getQuestionMap();
-    const allLessons = getAllLessonsFlat();
+    const allLessons = getAllLessonsFlat(semFilter);
+    const activeUnits = store.state.curriculum.units.filter((u) => !semFilter || u.semesterId === semFilter);
 
-    const byUnit = store.state.curriculum.units.map((u) => {
+    const bySemester = store.state.curriculum.semesters.map((sem) => {
+      const semUnits = store.state.curriculum.units.filter((u) => u.semesterId === sem.id && u.published);
+      const semLessons = semUnits.flatMap((u) => u.lessons.filter((l) => l.published));
+      const semAttempts = allUserAttempts.filter(
+        (a) => (a.semesterId ?? (a.unitId.startsWith('s2-') ? 'sem2' : 'sem1')) === sem.id
+      );
+      const semObj = semAttempts.filter((a) => a.isCorrect !== null);
+      const semCorrect = semObj.filter((a) => a.isCorrect === true).length;
+      const semTopicsFlat = getAllTopicsFlat(sem.id).filter((x) => x.topic.published !== false);
+      const semMs = semTopicsFlat.map((x) =>
+        computeTopicMastery(x.topic.id, x.lesson.id, x.unit.id, allUserAttempts, qMap, Date.now(), store.getTopicStudyState(userId, x.topic.id), sem.id)
+      );
+      const semMsMap = new Map(semMs.map((m) => [m.topicId, m]));
+      const completedLessons = semLessons.filter((l) => {
+        const ms = l.topics
+          .filter((t) => t.published !== false)
+          .map((t) => semMsMap.get(t.id))
+          .filter(Boolean);
+        return ms.length > 0 && ms.every((m) => m!.masteryLevel === 'mastered');
+      }).length;
+      const semQs = store.state.questions.filter(
+        (q) => q.publicationStatus === 'published' && q.semesterId === sem.id
+      );
+      const answeredQuestions = new Set(semAttempts.map((a) => a.questionId)).size;
+      const contentCompletedTopics = semMs.filter((m) => m.contentCompleted).length;
+      const masteredTopics = semMs.filter((m) => m.learningState === 'mastered').length;
+      const completionPercent =
+        semTopicsFlat.length > 0
+          ? Math.round(((contentCompletedTopics + masteredTopics) / (semTopicsFlat.length * 2)) * 100)
+          : 0;
+      const openMistakesForSem = Array.from(qMap.values()).filter((q) => {
+        if (q.semesterId !== sem.id) return false;
+        const qAttempts = semAttempts.filter((a) => a.questionId === q.id && a.isCorrect !== null);
+        if (qAttempts.length === 0) return false;
+        return qAttempts[qAttempts.length - 1].isCorrect === false;
+      }).length;
+      return {
+        id: sem.id,
+        order: sem.order,
+        title: sem.title,
+        shortTitle: sem.shortTitle,
+        officialPartLabel: sem.officialPartLabel,
+        totalUnits: semUnits.length,
+        totalLessons: semLessons.length,
+        completedLessons,
+        totalTopics: semTopicsFlat.length,
+        studiedTopics: semMs.filter((m) => m.learningState !== 'not_started').length,
+        contentCompletedTopics,
+        masteredTopics,
+        totalQuestions: semQs.length,
+        answeredQuestions,
+        totalAttempts: semAttempts.length,
+        accuracyPercent: semObj.length > 0 ? Math.round((semCorrect / semObj.length) * 100) : 0,
+        completionPercent,
+        mistakesOpenCount: openMistakesForSem,
+      };
+    });
+
+    const byUnit = activeUnits.map((u) => {
       const a = objAttempts.filter((x) => x.unitId === u.id);
       const correct = a.filter((x) => x.isCorrect === true).length;
       const independent = a.filter((x) => x.isCorrect === true && !x.hintUsed).length;
       return {
         unitId: u.id,
+        semesterId: u.semesterId,
+        semesterTitle: getSemesterTitle(u.semesterId),
         title: u.title,
         attempts: a.length,
         correct,
@@ -1643,9 +1959,11 @@ export function buildApiRouter(): Router {
       const correct = a.filter((x) => x.isCorrect === true).length;
       const activeTopics = lesson.topics.filter((t) => t.published !== false);
       const topicMs = activeTopics.map((t) =>
-        computeTopicMastery(t.id, lesson.id, unit.id, userAttempts, qMap, Date.now(), store.getTopicStudyState(userId, t.id))
+        computeTopicMastery(t.id, lesson.id, unit.id, allUserAttempts, qMap, Date.now(), store.getTopicStudyState(userId, t.id), unit.semesterId)
       );
       return {
+        semesterId: unit.semesterId,
+        semesterTitle: getSemesterTitle(unit.semesterId),
         lessonId: lesson.id,
         unitId: unit.id,
         unitOrder: unit.order,
@@ -1680,6 +1998,8 @@ export function buildApiRouter(): Router {
       lesson.topics
         .filter((t) => t.published !== false)
         .map((t) => ({
+          semesterId: unit.semesterId,
+          semesterTitle: getSemesterTitle(unit.semesterId),
           topicId: t.id,
           topicTitle: t.title,
           lessonId: lesson.id,
@@ -1688,15 +2008,17 @@ export function buildApiRouter(): Router {
             t.id,
             lesson.id,
             unit.id,
-            userAttempts,
+            allUserAttempts,
             qMap,
             Date.now(),
-            store.getTopicStudyState(userId, t.id)
+            store.getTopicStudyState(userId, t.id),
+            unit.semesterId
           ),
         }))
     );
 
     res.json({
+      semesterFilter: semFilter ?? 'all',
       totalAttempts: userAttempts.length,
       objectiveAttempts: objAttempts.length,
       hintedAttempts: userAttempts.filter((a) => a.hintUsed).length,
@@ -1708,6 +2030,7 @@ export function buildApiRouter(): Router {
       studiedTopics: topicList.filter((t) => t.mastery.learningState !== 'not_started').length,
       contentCompletedTopics: topicList.filter((t) => t.mastery.contentCompleted).length,
       masteredTopics: topicList.filter((t) => t.mastery.learningState === 'mastered').length,
+      bySemester,
       byUnit,
       byLesson,
       byType,
@@ -1755,9 +2078,12 @@ export function buildApiRouter(): Router {
     const byLesson = allLessons.map(({ unit, lesson }) => {
       const lQs = qs.filter((q) => q.lessonId === lesson.id);
       const orig = lQs.filter((q) => q.isOriginalUserPdf);
-      const extra = lQs.filter((q) => !q.isOriginalUserPdf && q.sourceClassification !== 'moe_assessment_book');
+      const officialTb = lQs.filter((q) => q.isOfficialTextbookQuestion);
+      const extra = lQs.filter((q) => !q.isOriginalUserPdf && !q.isOfficialTextbookQuestion && q.sourceClassification !== 'moe_assessment_book');
       const assess = lQs.filter((q) => q.sourceClassification === 'moe_assessment_book');
       return {
+        semesterId: unit.semesterId,
+        semesterTitle: getSemesterTitle(unit.semesterId),
         unitId: unit.id,
         unitOrder: unit.order,
         lessonId: lesson.id,
@@ -1765,6 +2091,7 @@ export function buildApiRouter(): Router {
         topicsCount: lesson.topics.length,
         published: lesson.published,
         originalCount: orig.length,
+        officialTextbookCount: officialTb.length,
         additionalCount: extra.length,
         assessmentCount: assess.length,
         totalCount: lQs.length,
@@ -1775,6 +2102,27 @@ export function buildApiRouter(): Router {
         tfCount: lQs.filter((q) => q.type === 'true_false').length,
         fillCount: lQs.filter((q) => q.type === 'fill_blank').length,
         essayCount: lQs.filter((q) => q.type === 'essay').length,
+      };
+    });
+
+    const bySemester = store.state.curriculum.semesters.map((sem) => {
+      const sUnits = store.state.curriculum.units.filter((u) => u.semesterId === sem.id);
+      const sLessons = sUnits.flatMap((u) => u.lessons);
+      const sTopics = sLessons.flatMap((l) => l.topics);
+      const sQs = qs.filter((q) => q.semesterId === sem.id);
+      return {
+        id: sem.id,
+        title: sem.title,
+        totalUnits: sUnits.length,
+        totalLessons: sLessons.length,
+        totalTopics: sTopics.length,
+        totalQuestions: sQs.length,
+        originalQuestions: sQs.filter((q) => q.isOriginalUserPdf).length,
+        officialTextbookQuestions: sQs.filter((q) => q.isOfficialTextbookQuestion).length,
+        additionalQuestions: sQs.filter(
+          (q) => q.sourceClassification === 'derived_supplementary' || q.sourceClassification === 'ai_generated'
+        ).length,
+        assessmentQuestions: sQs.filter((q) => q.sourceClassification === 'moe_assessment_book').length,
       };
     });
 
@@ -1808,6 +2156,7 @@ export function buildApiRouter(): Router {
         unpublishedTopicsCount: allTopics.filter((x) => x.topic.published === false).length,
         totalOriginalQuestions: qs.filter((q) => q.isOriginalUserPdf).length,
         targetOriginalQuestions: 168,
+        totalOfficialTextbookQuestions: qs.filter((q) => q.isOfficialTextbookQuestion).length,
         totalAdditionalQuestions: qs.filter(
           (q) => q.sourceClassification === 'derived_supplementary' || q.sourceClassification === 'ai_generated'
         ).length,
@@ -1819,6 +2168,7 @@ export function buildApiRouter(): Router {
         conflictFlaggedCount: qs.filter((q) => q.verificationStatus === 'conflict_flagged').length,
         openConflictsCount: store.state.conflicts.filter((c) => c.status !== 'resolved').length,
         duplicateWarnings: duplicateWarnings.slice(0, 20),
+        bySemester,
         byLesson,
       },
       analytics: {
@@ -1839,8 +2189,11 @@ export function buildApiRouter(): Router {
   });
 
   // Full Curriculum & Topic Content Editor endpoints
-  router.get('/admin/curriculum', requireAdmin, (_req, res) => {
-    res.json({ curriculum: store.state.curriculum });
+  router.get('/admin/curriculum', requireAdmin, (req, res) => {
+    const semFilter = parseSemesterQuery(req.query.semesterId as string | undefined);
+    const semesters = store.state.curriculum.semesters.filter((s) => !semFilter || s.id === semFilter);
+    const units = store.state.curriculum.units.filter((u) => !semFilter || u.semesterId === semFilter);
+    res.json({ curriculum: { ...store.state.curriculum, semesters, units } });
   });
 
   router.patch('/admin/lessons/:lessonId', requireAdmin, (req: AuthedRequest, res) => {
@@ -1873,6 +2226,7 @@ export function buildApiRouter(): Router {
 
     const newTopic: Topic = {
       id: `${found.lesson.id}-t-${crypto.randomUUID().slice(0, 6)}`,
+      semesterId: found.unit.semesterId,
       lessonId: found.lesson.id,
       order: found.lesson.topics.length + 1,
       title,
@@ -1888,7 +2242,10 @@ export function buildApiRouter(): Router {
       causeEffect: Array.isArray(req.body?.causeEffect) ? req.body.causeEffect : [],
       comparisonTables: Array.isArray(req.body?.comparisonTables) ? req.body.comparisonTables : [],
       rememberPoints: Array.isArray(req.body?.rememberPoints) ? req.body.rememberPoints : [],
-      sourceDocumentId: String(req.body?.sourceDocumentId || 'src-user-supplementary'),
+      sourceDocumentId: String(
+        req.body?.sourceDocumentId ||
+          (found.unit.semesterId === 'sem2' ? 'src-moe-student-book-part2' : 'src-user-supplementary')
+      ),
       sourcePageRef: String(req.body?.sourcePageRef || 'إضافة إدارية'),
       coverageStatus: 'partial',
       published: req.body?.published !== false,
@@ -1977,11 +2334,13 @@ export function buildApiRouter(): Router {
 
   // Question management with full filters & relationship validation
   router.get('/admin/questions', requireAdmin, (req, res) => {
-    const { status, unitId, lessonId, topicId, type, difficulty, source, search } = req.query as Record<
+    const { semesterId, status, unitId, lessonId, topicId, type, difficulty, source, search } = req.query as Record<
       string,
       string | undefined
     >;
+    const semFilter = parseSemesterQuery(semesterId);
     let list = [...store.state.questions];
+    if (semFilter) list = list.filter((q) => q.semesterId === semFilter);
     if (status === 'review_queue') list = list.filter((q) => q.publicationStatus === 'review_queue');
     else if (status === 'needs_review') {
       list = list.filter((q) => q.verificationStatus === 'needs_review' || q.verificationStatus === 'conflict_flagged');
@@ -1993,7 +2352,8 @@ export function buildApiRouter(): Router {
     if (type) list = list.filter((q) => q.type === type);
     if (difficulty) list = list.filter((q) => q.difficulty === difficulty);
     if (source === 'original') list = list.filter((q) => q.isOriginalUserPdf);
-    else if (source === 'additional') list = list.filter((q) => !q.isOriginalUserPdf);
+    else if (source === 'official_textbook') list = list.filter((q) => q.isOfficialTextbookQuestion);
+    else if (source === 'additional') list = list.filter((q) => !q.isOriginalUserPdf && !q.isOfficialTextbookQuestion);
     if (search && search.trim()) {
       const needle = normalizeArabic(search.trim());
       list = list.filter((q) => normalizeArabic(q.prompt).includes(needle) || q.id.includes(search.trim()));
@@ -2009,13 +2369,16 @@ export function buildApiRouter(): Router {
     const unitId = String(body.unitId);
     const lessonId = String(body.lessonId);
     const topicId = String(body.topicId || `${lessonId}-t1`);
-    const linkErr = validateCurriculumLink(unitId, lessonId, topicId);
+    const requestedSem = parseSemesterQuery(body.semesterId);
+    const linkErr = validateCurriculumLink(unitId, lessonId, topicId, requestedSem);
     if (linkErr) return res.status(400).json({ error: linkErr });
+    const targetUnit = store.state.curriculum.units.find((u) => u.id === unitId)!;
 
     const now = new Date().toISOString();
     const q: Question = {
       id: `adm-${crypto.randomUUID().slice(0, 8)}`,
       curriculumId: store.state.curriculum.id,
+      semesterId: targetUnit.semesterId,
       unitId,
       lessonId,
       topicId,
@@ -2031,8 +2394,11 @@ export function buildApiRouter(): Router {
       reinforcementNote: String(body.reinforcementNote || ''),
       difficulty: body.difficulty || 'intermediate',
       skill: body.skill || 'understanding',
-      sourceClassification: body.sourceClassification || 'moe_assessment_book',
-      sourceDocumentId: String(body.sourceDocumentId || 'src-user-supplementary'),
+      sourceClassification: body.sourceClassification || (targetUnit.semesterId === 'sem2' ? 'moe_student_book' : 'moe_assessment_book'),
+      sourceDocumentId: String(
+        body.sourceDocumentId ||
+          (targetUnit.semesterId === 'sem2' ? 'src-moe-student-book-part2' : 'src-user-supplementary')
+      ),
       sourcePageRef: String(body.sourcePageRef || 'إضافة إدارية'),
       answerProvenance: body.answerProvenance || 'human_verified',
       verificationStatus: body.verificationStatus || 'verified',
@@ -2065,6 +2431,8 @@ export function buildApiRouter(): Router {
     if (nextUnitId !== q.unitId || nextLessonId !== q.lessonId || nextTopicId !== q.topicId) {
       const linkErr = validateCurriculumLink(nextUnitId, nextLessonId, nextTopicId);
       if (linkErr) return res.status(400).json({ error: linkErr });
+      const nextUnit = store.state.curriculum.units.find((u) => u.id === nextUnitId)!;
+      q.semesterId = nextUnit.semesterId;
       q.unitId = nextUnitId;
       q.lessonId = nextLessonId;
       q.topicId = nextTopicId;
@@ -2132,6 +2500,7 @@ export function buildApiRouter(): Router {
     const q: Question = {
       id: `ai-${crypto.randomUUID().slice(0, 8)}`,
       curriculumId: store.state.curriculum.id,
+      semesterId: found.unit.semesterId,
       unitId: found.unit.id,
       lessonId: found.lesson.id,
       topicId: resolvedTopicId,
@@ -2147,7 +2516,7 @@ export function buildApiRouter(): Router {
       difficulty: difficulty as Question['difficulty'],
       skill: skill as Question['skill'],
       sourceClassification: 'ai_generated',
-      sourceDocumentId: 'src-user-supplementary',
+      sourceDocumentId: found.unit.semesterId === 'sem2' ? 'src-moe-student-book-part2' : 'src-user-supplementary',
       sourcePageRef: `مسودة ذكية مرتبطة بـ ${found.lesson.sourcePages}`,
       answerProvenance: 'generated_suggestion_rubric',
       verificationStatus: 'needs_review',
@@ -2191,20 +2560,26 @@ export function buildApiRouter(): Router {
     res.json({ conflict: c });
   });
 
-  router.get('/admin/export/questions.json', requireAdmin, (_req, res) => {
-    res.setHeader('Content-Disposition', 'attachment; filename="national-history-questions.json"');
+  router.get('/admin/export/questions.json', requireAdmin, (req, res) => {
+    const semFilter = parseSemesterQuery(req.query.semesterId as string | undefined);
+    const list = semFilter ? store.state.questions.filter((q) => q.semesterId === semFilter) : store.state.questions;
+    res.setHeader('Content-Disposition', `attachment; filename="national-history-questions${semFilter ? `-${semFilter}` : ''}.json"`);
     res.json({
       exportedAt: new Date().toISOString(),
       curriculumId: store.state.curriculum.id,
-      total: store.state.questions.length,
-      questions: store.state.questions,
+      semesterFilter: semFilter ?? 'all',
+      total: list.length,
+      questions: list,
     });
   });
 
-  router.get('/admin/export/questions.csv', requireAdmin, (_req, res) => {
+  router.get('/admin/export/questions.csv', requireAdmin, (req, res) => {
+    const semFilter = parseSemesterQuery(req.query.semesterId as string | undefined);
+    const list = semFilter ? store.state.questions.filter((q) => q.semesterId === semFilter) : store.state.questions;
     const escapeCsv = (v: unknown) => `"${String(v ?? '').replaceAll('"', '""')}"`;
     const headers = [
       'id',
+      'semesterId',
       'unitId',
       'lessonId',
       'topicId',
@@ -2217,12 +2592,12 @@ export function buildApiRouter(): Router {
       'publicationStatus',
       'prompt',
     ];
-    const rows = store.state.questions.map((q) =>
+    const rows = list.map((q) =>
       headers.map((h) => escapeCsv((q as unknown as Record<string, unknown>)[h])).join(',')
     );
     const csv = '\uFEFF' + [headers.join(','), ...rows].join('\n');
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', 'attachment; filename="national-history-questions.csv"');
+    res.setHeader('Content-Disposition', `attachment; filename="national-history-questions${semFilter ? `-${semFilter}` : ''}.csv"`);
     res.send(csv);
   });
 
@@ -2242,16 +2617,19 @@ export function buildApiRouter(): Router {
         return;
       }
       const topicId = raw.topicId || `${raw.lessonId}-t1`;
-      const linkErr = validateCurriculumLink(raw.unitId, raw.lessonId, topicId);
+      const requestedSem = parseSemesterQuery(raw.semesterId);
+      const linkErr = validateCurriculumLink(raw.unitId, raw.lessonId, topicId, requestedSem);
       if (linkErr) {
         errors.push(`صف ${idx + 1}: ${linkErr}`);
         return;
       }
+      const targetUnit = store.state.curriculum.units.find((u) => u.id === raw.unitId)!;
       const id = raw.id && !existingIds.has(raw.id) ? raw.id : `imp-${crypto.randomUUID().slice(0, 8)}`;
       existingIds.add(id);
       store.state.questions.push({
         id,
         curriculumId: store.state.curriculum.id,
+        semesterId: targetUnit.semesterId,
         unitId: raw.unitId,
         lessonId: raw.lessonId,
         topicId,
@@ -2268,7 +2646,7 @@ export function buildApiRouter(): Router {
         difficulty: raw.difficulty || 'intermediate',
         skill: raw.skill || 'recall',
         sourceClassification: raw.sourceClassification || 'moe_assessment_book',
-        sourceDocumentId: raw.sourceDocumentId || 'src-moe-assessment-book',
+        sourceDocumentId: raw.sourceDocumentId || (targetUnit.semesterId === 'sem2' ? 'src-moe-assessment-book-part2' : 'src-moe-assessment-book'),
         sourcePageRef: raw.sourcePageRef || 'استيراد جماعي',
         answerProvenance: raw.answerProvenance || 'human_verified',
         verificationStatus: 'needs_review',

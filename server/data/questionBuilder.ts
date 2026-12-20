@@ -32,6 +32,7 @@ export function origMcq(i: OrigMcqInput): Question {
   return {
     id: i.id,
     curriculumId: 'eg-bac-g11-s1-hist-2026',
+    semesterId: 'sem1',
     unitId: i.unitId,
     lessonId: i.lessonId,
     topicId: i.topicId,
@@ -83,6 +84,7 @@ export function origTf(i: OrigTfInput): Question {
   return {
     id: i.id,
     curriculumId: 'eg-bac-g11-s1-hist-2026',
+    semesterId: 'sem1',
     unitId: i.unitId,
     lessonId: i.lessonId,
     topicId: i.topicId,
@@ -134,6 +136,7 @@ export function origFill(i: OrigFillInput): Question {
   return {
     id: i.id,
     curriculumId: 'eg-bac-g11-s1-hist-2026',
+    semesterId: 'sem1',
     unitId: i.unitId,
     lessonId: i.lessonId,
     topicId: i.topicId,
@@ -185,6 +188,7 @@ export function origEssay(i: OrigEssayInput): Question {
   return {
     id: i.id,
     curriculumId: 'eg-bac-g11-s1-hist-2026',
+    semesterId: 'sem1',
     unitId: i.unitId,
     lessonId: i.lessonId,
     topicId: i.topicId,
@@ -243,6 +247,7 @@ export function extraQ(i: ExtraQuestionInput): Question {
   return {
     id: i.id,
     curriculumId: 'eg-bac-g11-s1-hist-2026',
+    semesterId: 'sem1',
     unitId: i.unitId,
     lessonId: i.lessonId,
     topicId: i.topicId,
@@ -271,6 +276,134 @@ export function extraQ(i: ExtraQuestionInput): Question {
     verificationStatus: 'verified',
     publicationStatus: 'published',
     isOriginalUserPdf: false,
+    createdAt: NOW,
+    updatedAt: NOW,
+  };
+}
+
+export interface Sem2QuestionInput {
+  id: string;
+  unitId: string;
+  lessonId: string;
+  topicId: string;
+  orderInLesson?: number;
+  type: Question['type'];
+  prompt: string;
+  sourceContext?: string;
+  options?: QuestionOption[];
+  chronologyItems?: string[];
+  matchingPairs?: MatchingPair[];
+  correctAnswer: Question['correctAnswer'];
+  acceptedAnswers?: string[];
+  hint: string;
+  explanation: string;
+  conceptNote: string;
+  reinforcementNote: string;
+  modelAnswerOutline?: string;
+  rubric?: RubricCriterion[];
+  difficulty: Difficulty;
+  skill: CognitiveSkill;
+  pdfPageIndex: number;
+  sourcePageLabel?: string;
+  needsReviewReason?: string;
+}
+
+/**
+ * Printed exercise/assessment question taken from official MOE Student Book Part 2.
+ * Part 2 has no printed answer key at the back, so answers are honestly tagged
+ * as 'derived_from_moe_student_book' (or 'generated_suggestion_rubric' for essays).
+ */
+export function s2MoeQ(i: Sem2QuestionInput): Question {
+  const isEssay = i.type === 'essay';
+  return {
+    id: i.id,
+    curriculumId: 'eg-bac-g11-s1-hist-2026',
+    semesterId: 'sem2',
+    unitId: i.unitId,
+    lessonId: i.lessonId,
+    topicId: i.topicId,
+    orderInLesson: i.orderInLesson,
+    type: i.type,
+    prompt: i.prompt,
+    originalText: i.prompt,
+    sourceContext: i.sourceContext,
+    options: i.options,
+    chronologyItems: i.chronologyItems,
+    matchingPairs: i.matchingPairs,
+    correctAnswer: i.correctAnswer,
+    acceptedAnswers: i.acceptedAnswers,
+    hint: i.hint,
+    explanation: i.explanation,
+    conceptNote: i.conceptNote,
+    reinforcementNote: i.reinforcementNote,
+    modelAnswerOutline: i.modelAnswerOutline,
+    rubric: i.rubric,
+    difficulty: i.difficulty,
+    skill: i.skill,
+    sourceClassification: 'moe_student_book',
+    sourceDocumentId: 'src-moe-student-book-part2',
+    sourcePageRef: i.sourcePageLabel ?? `الجزء الثاني ص ${i.pdfPageIndex}`,
+    pdfPageIndex: i.pdfPageIndex,
+    answerProvenance: isEssay ? 'generated_suggestion_rubric' : 'derived_from_moe_student_book',
+    verificationStatus: i.needsReviewReason
+      ? 'conflict_flagged'
+      : isEssay
+        ? 'needs_review'
+        : 'verified',
+    publicationStatus: 'published',
+    isOriginalUserPdf: false,
+    isOfficialTextbookQuestion: true,
+    needsReviewReason:
+      i.needsReviewReason ??
+      (isEssay
+        ? 'كتاب الطالب الرسمي (الجزء الثاني) لا يتضمن نموذج إجابة مطبوعاً للأسئلة المقالية؛ الإرشاد والمعايير مستمدة من نص الدرس.'
+        : undefined),
+    createdAt: NOW,
+    updatedAt: NOW,
+  };
+}
+
+/**
+ * Supplementary practice question derived strictly from official MOE Student Book Part 2 text
+ * to guarantee full topic coverage and mastery eligibility across every Semester 2 topic.
+ */
+export function s2DerivedQ(i: Sem2QuestionInput): Question {
+  const isEssay = i.type === 'essay';
+  return {
+    id: i.id,
+    curriculumId: 'eg-bac-g11-s1-hist-2026',
+    semesterId: 'sem2',
+    unitId: i.unitId,
+    lessonId: i.lessonId,
+    topicId: i.topicId,
+    orderInLesson: i.orderInLesson,
+    type: i.type,
+    prompt: i.prompt,
+    originalText: i.prompt,
+    sourceContext: i.sourceContext,
+    options: i.options,
+    chronologyItems: i.chronologyItems,
+    matchingPairs: i.matchingPairs,
+    correctAnswer: i.correctAnswer,
+    acceptedAnswers: i.acceptedAnswers,
+    hint: i.hint,
+    explanation: i.explanation,
+    conceptNote: i.conceptNote,
+    reinforcementNote: i.reinforcementNote,
+    modelAnswerOutline: i.modelAnswerOutline,
+    rubric: i.rubric,
+    difficulty: i.difficulty,
+    skill: i.skill,
+    sourceClassification: 'derived_supplementary',
+    sourceDocumentId: 'src-moe-student-book-part2',
+    sourcePageRef: i.sourcePageLabel ?? `مُشتق من الجزء الثاني ص ${i.pdfPageIndex}`,
+    pdfPageIndex: i.pdfPageIndex,
+    answerProvenance: isEssay ? 'generated_suggestion_rubric' : 'derived_from_moe_student_book',
+    verificationStatus: 'verified',
+    publicationStatus: 'published',
+    isOriginalUserPdf: false,
+    isOfficialTextbookQuestion: false,
+    needsReviewReason: i.needsReviewReason,
     createdAt: NOW,
     updatedAt: NOW,
   };
