@@ -1,11 +1,54 @@
 import type {
+  CognitiveSkill,
   Difficulty,
   EssayEvaluationResult,
   Question,
   QuestionAttempt,
+  TopicLearningState,
   TopicMasteryRecord,
+  TopicStudyStateRecord,
 } from '../../shared/types';
 import { matchArabicAnswer, normalizeArabic } from './arabic';
+
+const SKILL_ORDER: Record<CognitiveSkill, number> = {
+  recall: 1,
+  understanding: 2,
+  source_interpretation: 3,
+  evidence: 3,
+  comparison: 4,
+  cause: 5,
+  consequence: 5,
+  chronology: 6,
+  inference: 7,
+  counterfactual: 7,
+  essay_construction: 8,
+};
+
+const DIFFICULTY_ORDER: Record<Difficulty, number> = {
+  foundational: 1,
+  intermediate: 2,
+  advanced: 3,
+};
+
+/**
+ * Deliberate educational ordering for normal topic and lesson practice:
+ * 1. Recall -> 2. Understanding -> 3. Application/Sources -> 4. Comparison
+ * -> 5. Cause & Effect -> 6. Chronology -> 7. Analysis/Inference -> 8. Essay
+ */
+export function orderQuestionsPedagogically(questions: Question[]): Question[] {
+  return [...questions].sort((a, b) => {
+    const sa = a.type === 'essay' ? 8 : SKILL_ORDER[a.skill] ?? 5;
+    const sb = b.type === 'essay' ? 8 : SKILL_ORDER[b.skill] ?? 5;
+    if (sa !== sb) return sa - sb;
+    const da = DIFFICULTY_ORDER[a.difficulty] ?? 2;
+    const db = DIFFICULTY_ORDER[b.difficulty] ?? 2;
+    if (da !== db) return da - db;
+    const ao = a.isOriginalUserPdf ? 0 : 1;
+    const bo = b.isOriginalUserPdf ? 0 : 1;
+    if (ao !== bo) return ao - bo;
+    return (a.orderInLesson ?? 999) - (b.orderInLesson ?? 999);
+  });
+}
 
 /**
  * Evaluate objective questions server-side.
@@ -38,7 +81,6 @@ export function evaluateObjectiveAnswer(
         return { isCorrect: String(rawAnswer ?? '').trim() === question.correctAnswer.trim() };
       }
       if (Array.isArray(question.correctAnswer)) {
-        // Multi-blank fill-in (separated by student array or semicolon/comma)
         const expectedParts = question.correctAnswer;
         const studentParts = Array.isArray(rawAnswer)
           ? rawAnswer
@@ -99,8 +141,8 @@ export function evaluateObjectiveAnswer(
 }
 
 /**
- * Deterministic rubric-based formative essay evaluator (works with Gemini disabled).
- * Never presented as an official Ministry/teacher grade.
+ * Deterministic rubric-based formative essay evaluator (works without AI).
+ * Never presented as an official teacher grade.
  */
 export function evaluateEssayWithRubric(question: Question, studentText: string): EssayEvaluationResult {
   const norm = normalizeArabic(studentText);
@@ -175,12 +217,13 @@ export function evaluateEssayWithRubric(question: Question, studentText: string)
 }
 
 /**
- * Compute transparent topic mastery and spaced repetition interval.
- * Rule: A single lucky correct answer NEVER marks a topic as mastered!
- * Mastered requires:
- * - At least 2 distinct questions answered correctly WITHOUT hints,
- * - Accuracy >= 75% overall on the topic,
- * - At least 1 non-foundational (intermediate/advanced) or analytical question answered correctly (when such questions exist).
+ * Compute transparent topic mastery and distinct learning state (separating reading from practice).
+ * Rules:
+ * - Opening content alone -> 'studying' (never mastered!)
+ * - Marking content read without practice -> 'content_completed' (never mastered!)
+ * - Single lucky correct answer -> never mastered!
+ * - 'mastered' requires >= 2 distinct independent correct answers (no hints),
+ *   accuracy >= 75%, streak >= 2, and >= 1 non-foundational/analytical correct when available.
  */
 export function computeTopicMastery(
   topicId: string,
@@ -188,17 +231,31 @@ export function computeTopicMastery(
   unitId: string,
   attempts: QuestionAttempt[],
   questionMap: Map<string, Question>,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  studyState?: TopicStudyStateRecord
 ): TopicMasteryRecord {
   const objectiveAttempts = attempts
     .filter((a) => a.topicId === topicId && a.isCorrect !== null)
     .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
 
+  const contentCompleted = Boolean(studyState?.contentCompletedAt);
+  const contentCompletedAt = studyState?.contentCompletedAt ?? null;
+  const lastStudiedAt = studyState?.lastStudiedAt ?? null;
+
   if (objectiveAttempts.length === 0) {
+    const learningState: TopicLearningState = contentCompleted
+      ? 'content_completed'
+      : lastStudiedAt
+        ? 'studying'
+        : 'not_started';
     return {
       topicId,
       lessonId,
       unitId,
+      learningState,
+      contentCompleted,
+      contentCompletedAt,
+      lastStudiedAt,
       attemptsCount: 0,
       independentCorrectCount: 0,
       distinctCorrectQuestionIds: [],
@@ -235,7 +292,6 @@ export function computeTopicMastery(
     }
   }
 
-  // Compute current consecutive independent correct streak
   let streak = 0;
   for (let i = objectiveAttempts.length - 1; i >= 0; i--) {
     const a = objectiveAttempts[i];
@@ -246,26 +302,40 @@ export function computeTopicMastery(
   const accuracyPercent = Math.round((correctAttempts.length / objectiveAttempts.length) * 100);
   const last = objectiveAttempts[objectiveAttempts.length - 1];
 
+  // Check whether any non-foundational question exists for this topic
+  const topicHasAnalytical = Array.from(questionMap.values()).some(
+    (q) =>
+      q.topicId === topicId &&
+      q.type !== 'essay' &&
+      q.publicationStatus === 'published' &&
+      (q.difficulty === 'intermediate' || q.difficulty === 'advanced')
+  );
+
   const isMastered =
     distinctCorrectSet.size >= 2 &&
     accuracyPercent >= 75 &&
     streak >= 2 &&
-    hasAnalyticalCorrect;
+    (!topicHasAnalytical || hasAnalyticalCorrect);
 
   let masteryLevel: TopicMasteryRecord['masteryLevel'];
+  let learningState: TopicLearningState;
   let intervalDays = 1;
 
   if (last.isCorrect === false) {
     masteryLevel = 'needs_revision';
-    intervalDays = 0; // Review immediately / next day
+    learningState = 'needs_revision';
+    intervalDays = 0;
   } else if (isMastered) {
     masteryLevel = 'mastered';
+    learningState = 'mastered';
     intervalDays = Math.min(30, Math.pow(2, Math.min(streak, 4)));
   } else if (distinctCorrectSet.size >= 1 && accuracyPercent >= 60) {
     masteryLevel = 'practicing';
+    learningState = 'practice_completed';
     intervalDays = Math.max(1, streak);
   } else {
     masteryLevel = 'learning';
+    learningState = contentCompleted ? 'content_completed' : 'studying';
     intervalDays = 1;
   }
 
@@ -275,6 +345,10 @@ export function computeTopicMastery(
     topicId,
     lessonId,
     unitId,
+    learningState,
+    contentCompleted,
+    contentCompletedAt,
+    lastStudiedAt,
     attemptsCount: objectiveAttempts.length,
     independentCorrectCount: independentCorrect.length,
     distinctCorrectQuestionIds: Array.from(distinctCorrectSet),

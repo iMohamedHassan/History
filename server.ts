@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildApiRouter } from './server/routes';
+import { store } from './server/store';
 
 dotenv.config();
 
@@ -11,14 +12,16 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 async function startServer() {
+  await store.init();
+
   const app = express();
   const port = Number(process.env.PORT) || 3000;
-  const apiBasePath = process.env.MADA_API_BASE_PATH || '/api/learning/v1';
+  const apiBasePath = process.env.API_BASE_PATH || '/api/v1';
 
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '2mb' }));
 
-  // Mount versioned MadaAcademy-ready REST API
+  // Mount versioned REST API
   app.use(apiBasePath, buildApiRouter());
 
   // Basic security headers (never emit X-Frame-Options because AI Studio renders in an iframe)
@@ -48,7 +51,9 @@ async function startServer() {
   }
 
   app.listen(port, '0.0.0.0', () => {
-    console.log(`MadaAcademy History server listening on http://localhost:${port} (API: ${apiBasePath})`);
+    console.log(
+      `National History server listening on http://localhost:${port} (API: ${apiBasePath}, storage: ${store.storageMode})`
+    );
   });
 }
 

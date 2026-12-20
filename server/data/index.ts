@@ -1,9 +1,12 @@
 import type { ExamTemplate, Question } from '../../shared/types';
-import { INITIAL_CURRICULUM } from './curriculum';
+import { INITIAL_CURRICULUM as BASE_CURRICULUM } from './curriculum';
 import { UNIT1_QUESTIONS } from './questionsUnit1';
 import { UNIT2_QUESTIONS } from './questionsUnit2';
 import { UNIT3_QUESTIONS } from './questionsUnit3';
 import { INITIAL_CONFLICTS, INITIAL_SOURCES } from './sources';
+import { enrichCurriculumWithTopicContent } from './topicContent';
+
+export const INITIAL_CURRICULUM = enrichCurriculumWithTopicContent(BASE_CURRICULUM);
 
 export const ALL_INITIAL_QUESTIONS: Question[] = [
   ...UNIT1_QUESTIONS,
@@ -90,4 +93,4 @@ export const INITIAL_EXAM_TEMPLATES: ExamTemplate[] = [
   },
 ];
 
-export { INITIAL_CONFLICTS, INITIAL_CURRICULUM, INITIAL_SOURCES };
+export { INITIAL_CONFLICTS, INITIAL_SOURCES };

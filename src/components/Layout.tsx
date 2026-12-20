@@ -1,48 +1,46 @@
-import { BookOpen, Menu, Moon, Sun, X } from 'lucide-react';
+import { BookOpen, LogOut, Menu, Moon, Settings, Sun, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
+import type { UserProfile } from '../../shared/types';
 
 export type AppRoute =
   | 'dashboard'
   | 'curriculum'
   | 'lesson'
+  | 'topic'
   | 'practice'
   | 'bank'
   | 'exams'
   | 'mistakes'
   | 'bookmarks'
   | 'progress'
-  | 'settings'
-  | 'admin';
+  | 'settings';
 
 interface LayoutProps {
   currentRoute: AppRoute;
   onNavigate: (route: AppRoute) => void;
-  onContinueLearning: () => void;
+  user: UserProfile;
+  onLogout: () => void;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
   openMistakesCount: number;
   children: ReactNode;
 }
 
+// Exact 6 primary student navigation links — ZERO admin links in student UI
 const PRIMARY_NAV: Array<{ route: AppRoute; label: string }> = [
   { route: 'dashboard', label: 'الرئيسية' },
   { route: 'curriculum', label: 'المنهج' },
-  { route: 'bank', label: 'بنك الأسئلة' },
   { route: 'exams', label: 'الاختبارات' },
   { route: 'mistakes', label: 'دفتر الأخطاء' },
-];
-
-const SECONDARY_NAV: Array<{ route: AppRoute; label: string }> = [
   { route: 'bookmarks', label: 'المحفوظات' },
-  { route: 'progress', label: 'التقدم والتحليلات' },
-  { route: 'settings', label: 'الإعدادات' },
-  { route: 'admin', label: 'الإدارة والمصادر' },
+  { route: 'progress', label: 'التقدم' },
 ];
 
 export function Layout({
   currentRoute,
   onNavigate,
-  onContinueLearning,
+  user,
+  onLogout,
   theme,
   onToggleTheme,
   openMistakesCount,
@@ -51,7 +49,12 @@ export function Layout({
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const isNavActive = (route: AppRoute) => {
-    if (route === 'curriculum' && (currentRoute === 'lesson' || currentRoute === 'practice')) return true;
+    if (
+      route === 'curriculum' &&
+      (currentRoute === 'lesson' || currentRoute === 'topic' || currentRoute === 'practice' || currentRoute === 'bank')
+    ) {
+      return true;
+    }
     return currentRoute === route;
   };
 
@@ -62,26 +65,26 @@ export function Layout({
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f5f7f8] text-[#172125] dark:bg-[#0d1417] dark:text-[#edf2f4] transition-colors">
-      {/* Strict 3-zone RTL top navigation bar */}
+      {/* Clean RTL Student Header */}
       <header className="sticky top-0 z-40 h-16 bg-white/95 dark:bg-[#141e22]/95 backdrop-blur border-b border-slate-200 dark:border-slate-800">
         <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-4">
-          {/* Zone 1: Brand Wordmark */}
+          {/* Zone 1: Neutral Standalone Wordmark */}
           <button
             type="button"
             onClick={() => handleNav('dashboard')}
-            className="flex items-center gap-2.5 shrink-0 whitespace-nowrap group focus-visible:outline-2"
+            className="flex items-center gap-2.5 shrink-0 whitespace-nowrap focus-visible:outline-2"
             aria-label="العودة إلى الرئيسية"
           >
             <span className="w-8 h-8 rounded-lg bg-[#134e5e] text-white flex items-center justify-center shrink-0">
               <BookOpen className="w-4.5 h-4.5" />
             </span>
             <span className="font-display font-bold text-lg tracking-tight text-[#134e5e] dark:text-[#e6f0f2]">
-              مدى التاريخ
+              التاريخ الوطني
             </span>
           </button>
 
-          {/* Zone 2: 5 Primary Single-Line Links */}
-          <nav aria-label="التنقل الرئيسي" className="hidden md:flex items-center gap-1">
+          {/* Zone 2: Exact 6 Student Links */}
+          <nav aria-label="التنقل الرئيسي" className="hidden lg:flex items-center gap-1">
             {PRIMARY_NAV.map((item) => {
               const active = isNavActive(item.route);
               return (
@@ -106,8 +109,12 @@ export function Layout({
             })}
           </nav>
 
-          {/* Zone 3: Theme Toggle + 1 Primary Action + Mobile Menu */}
-          <div className="flex items-center gap-2 shrink-0">
+          {/* Zone 3: Quiet Utilities (Theme, Settings, Sign Out) */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="hidden xl:inline text-xs text-slate-500 dark:text-slate-400 max-w-36 truncate ml-1">
+              {user.displayName}
+            </span>
+
             <button
               type="button"
               onClick={onToggleTheme}
@@ -119,10 +126,25 @@ export function Layout({
 
             <button
               type="button"
-              onClick={onContinueLearning}
-              className="hidden sm:inline-flex items-center px-4 py-2 rounded-lg bg-[#134e5e] hover:bg-[#0e3d4a] text-white text-sm font-semibold whitespace-nowrap shrink-0 transition-colors"
+              onClick={() => handleNav('settings')}
+              aria-label="الإعدادات"
+              className={`hidden sm:inline-flex p-2 rounded-lg transition-colors ${
+                currentRoute === 'settings'
+                  ? 'bg-[#e6f0f2] text-[#134e5e] dark:bg-[#1f343c] dark:text-[#5eaec2]'
+                  : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+              }`}
             >
-              متابعة التعلم
+              <Settings className="w-4.5 h-4.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={onLogout}
+              aria-label="تسجيل الخروج"
+              title="تسجيل الخروج"
+              className="hidden sm:inline-flex p-2 rounded-lg text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 transition-colors"
+            >
+              <LogOut className="w-4.5 h-4.5" />
             </button>
 
             <button
@@ -130,7 +152,7 @@ export function Layout({
               onClick={() => setMobileOpen((v) => !v)}
               aria-label="فتح القائمة"
               aria-expanded={mobileOpen}
-              className="md:hidden p-2 rounded-lg text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+              className="lg:hidden p-2 rounded-lg text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
             >
               {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
@@ -139,9 +161,12 @@ export function Layout({
 
         {/* Mobile Drawer */}
         {mobileOpen && (
-          <div className="md:hidden bg-white dark:bg-[#141e22] border-b border-slate-200 dark:border-slate-800 px-4 py-3 shadow-lg">
+          <div className="lg:hidden bg-white dark:bg-[#141e22] border-b border-slate-200 dark:border-slate-800 px-4 py-3 shadow-lg">
+            <div className="px-3 py-2 mb-1 text-xs text-slate-500 dark:text-slate-400 border-b border-slate-100 dark:border-slate-800">
+              {user.displayName}
+            </div>
             <div className="flex flex-col gap-1">
-              {[...PRIMARY_NAV, ...SECONDARY_NAV].map((item) => {
+              {PRIMARY_NAV.map((item) => {
                 const active = isNavActive(item.route);
                 return (
                   <button
@@ -165,13 +190,20 @@ export function Layout({
               })}
               <button
                 type="button"
+                onClick={() => handleNav('settings')}
+                className="w-full text-right px-3 py-2.5 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                الإعدادات
+              </button>
+              <button
+                type="button"
                 onClick={() => {
                   setMobileOpen(false);
-                  onContinueLearning();
+                  onLogout();
                 }}
-                className="mt-2 w-full py-2.5 rounded-lg bg-[#134e5e] text-white text-sm font-semibold"
+                className="w-full text-right px-3 py-2.5 rounded-lg text-sm font-medium text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/30"
               >
-                متابعة التعلم
+                تسجيل الخروج
               </button>
             </div>
           </div>
@@ -181,27 +213,37 @@ export function Layout({
       {/* Main Content Container */}
       <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">{children}</main>
 
-      {/* Quiet Secondary Navigation Footer */}
+      {/* Quiet Student Footer (ZERO admin links) */}
       <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#141e22]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-sm">
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-            {SECONDARY_NAV.map((item) => (
-              <button
-                key={item.route}
-                type="button"
-                onClick={() => handleNav(item.route)}
-                className={`whitespace-nowrap transition-colors ${
-                  currentRoute === item.route
-                    ? 'text-[#134e5e] dark:text-[#5eaec2] font-semibold'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+            <button
+              type="button"
+              onClick={() => handleNav('curriculum')}
+              className="hover:text-slate-900 dark:hover:text-white"
+            >
+              المنهج الدراسي
+            </button>
+            <button
+              type="button"
+              onClick={() => handleNav('bank')}
+              className="hover:text-slate-900 dark:hover:text-white"
+            >
+              بنك الأسئلة
+            </button>
+            <button
+              type="button"
+              onClick={() => handleNav('settings')}
+              className="hover:text-slate-900 dark:hover:text-white"
+            >
+              الإعدادات والخصوصية
+            </button>
           </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            البكالوريا المصرية · الصف الثاني الثانوي · التاريخ الوطني · <span dir="ltr" className="bidi-isolate inline-block">2026–2027</span>
+          <p>
+            البكالوريا المصرية · الصف الثاني الثانوي · التاريخ الوطني ·{' '}
+            <span dir="ltr" className="bidi-isolate inline-block">
+              2026–2027
+            </span>
           </p>
         </div>
       </footer>

@@ -1,123 +1,147 @@
-import { ArrowLeft, CheckCircle2, PlayCircle } from 'lucide-react';
-import type { EnrichedCurriculum } from '../lib/api';
+import { BookOpen, Clock, Layers, Search } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { api, ApiError, type EnrichedCurriculum } from '../lib/api';
 
 interface CurriculumViewProps {
-  curriculum: EnrichedCurriculum;
   onOpenLesson: (lessonId: string) => void;
-  onStartPractice: (lessonId: string) => void;
+  onOpenQuestionBank: () => void;
 }
 
-const STATE_LABEL: Record<string, string> = {
-  mastered: 'مُتقَن',
-  in_progress: 'قيد الدراسة',
-  not_started: 'لم يبدأ',
-};
+export function CurriculumView({ onOpenLesson, onOpenQuestionBank }: CurriculumViewProps) {
+  const [curriculum, setCurriculum] = useState<EnrichedCurriculum | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-export function CurriculumView({ curriculum, onOpenLesson, onStartPractice }: CurriculumViewProps) {
+  useEffect(() => {
+    let active = true;
+    api
+      .getCurriculum()
+      .then((res) => {
+        if (active) setCurriculum(res.curriculum);
+      })
+      .catch((err) => {
+        if (active) setError(err instanceof ApiError ? err.message : 'تعذر تحميل المنهج الدراسي.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (loading) {
+    return (
+      <div className="space-y-6 animate-pulse">
+        <div className="h-8 w-56 bg-slate-200 dark:bg-slate-800 rounded" />
+        <div className="h-64 bg-white dark:bg-[#141e22] rounded-2xl border border-slate-200 dark:border-slate-800" />
+      </div>
+    );
+  }
+
+  if (error || !curriculum) {
+    return (
+      <div className="bg-white dark:bg-[#141e22] border border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center">
+        <p className="text-slate-700 dark:text-slate-200">{error || 'تعذر تحميل المنهج.'}</p>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-8">
-      <header className="space-y-2">
-        <p className="text-xs text-slate-500 dark:text-slate-400">
-          {curriculum.country} · {curriculum.system} · {curriculum.grade} · {curriculum.semester} · <span dir="ltr" className="bidi-isolate inline-block">{curriculum.academicYear}</span>
-        </p>
-        <h1 className="font-display font-bold text-2xl sm:text-3xl text-slate-900 dark:text-white">
-          منهج {curriculum.subject}
-        </h1>
-        <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 max-w-3xl">
-          3 وحدات و12 درساً منظمة بحسب فهرس الملف التكميلي المرفق. اختر أي درس لبدء التدريب المباشر أو استعراض خريطة موضوعاته وجداول المقارنة.
-        </p>
+      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
+        <div className="space-y-1.5">
+          <div className="text-xs font-semibold text-[#b5652b] dark:text-[#e59862]">
+            {curriculum.system} · {curriculum.grade} · {curriculum.semester}
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-display font-bold text-slate-900 dark:text-white">
+            المنهج الدراسي
+          </h1>
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            3 وحدات دراسية · 12 درساً منظماً · ابدأ بدراسة موضوعات كل درس بالترتيب ثم انتقل إلى التدريب والتقييم.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onOpenQuestionBank}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#141e22] hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-medium text-slate-700 dark:text-slate-200 shrink-0"
+        >
+          <Search className="w-4 h-4" />
+          <span>تصفح بنك الأسئلة</span>
+        </button>
       </header>
 
-      <div className="space-y-8">
+      <div className="space-y-10">
         {curriculum.units.map((unit) => (
-          <section
-            key={unit.id}
-            className="bg-white dark:bg-[#141e22] rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden"
-          >
-            <div className="px-5 sm:px-6 py-4 bg-slate-50/80 dark:bg-slate-900/40 border-b border-slate-200 dark:border-slate-800">
-              <div className="text-xs font-medium text-[#134e5e] dark:text-[#7ac2d4] mb-0.5">
-                الوحدة {unit.order}
-              </div>
-              <h2 className="font-display font-bold text-xl text-slate-900 dark:text-white">
+          <section key={unit.id} className="space-y-4">
+            <div className="space-y-1">
+              <div className="text-xs font-semibold text-[#134e5e] dark:text-[#5eaec2]">الوحدة {unit.order}</div>
+              <h2 className="text-xl sm:text-2xl font-display font-bold text-slate-900 dark:text-white">
                 {unit.title}
               </h2>
-              <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">{unit.description}</p>
+              <p className="text-sm text-slate-600 dark:text-slate-300 max-w-3xl">{unit.description}</p>
             </div>
 
-            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {unit.lessons.map((lesson) => {
-                const pct =
-                  lesson.questionCount > 0
-                    ? Math.round((lesson.answeredCount / lesson.questionCount) * 100)
+                const readingPct =
+                  lesson.totalTopicsCount > 0
+                    ? Math.round((lesson.contentCompletedTopicsCount / lesson.totalTopicsCount) * 100)
                     : 0;
                 return (
-                  <div
+                  <button
                     key={lesson.id}
-                    className="p-5 sm:px-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-slate-50/60 dark:hover:bg-slate-800/30 transition-colors"
+                    type="button"
+                    onClick={() => onOpenLesson(lesson.id)}
+                    className="text-right bg-white dark:bg-[#141e22] border border-slate-200 dark:border-slate-800 hover:border-[#134e5e] dark:hover:border-[#5eaec2] rounded-xl p-5 flex flex-col justify-between gap-4 transition-colors group"
                   >
-                    <div className="space-y-1.5 min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        {lesson.completionState === 'mastered' && (
-                          <CheckCircle2 className="w-4.5 h-4.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => onOpenLesson(lesson.id)}
-                          className="font-display font-bold text-base sm:text-lg text-right text-slate-900 dark:text-white hover:text-[#134e5e] dark:hover:text-[#7ac2d4] transition-colors"
-                        >
-                          الدرس {lesson.order}: {lesson.title}
-                        </button>
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-semibold text-[#b5652b] dark:text-[#e59862]">
+                          الدرس {lesson.order}
+                        </span>
+                        <span className="text-slate-500 dark:text-slate-400">
+                          {lesson.completionState === 'mastered'
+                            ? 'مُتقَن بالكامل'
+                            : lesson.completionState === 'in_progress'
+                              ? 'قيد الدراسة'
+                              : 'لم يبدأ'}
+                        </span>
                       </div>
-                      <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 line-clamp-2">
+                      <h3 className="text-base sm:text-lg font-display font-bold text-slate-900 dark:text-white group-hover:text-[#134e5e] dark:group-hover:text-[#5eaec2] transition-colors">
+                        {lesson.title}
+                      </h3>
+                      <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 line-clamp-2 leading-6">
                         {lesson.summary}
                       </p>
-                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
-                        <span>{STATE_LABEL[lesson.completionState]}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="tabular-nums">
-                          <span className="font-mono">{lesson.answeredCount}</span> من{' '}
-                          <span className="font-mono">{lesson.questionCount}</span> سؤال
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span>{lesson.originalQuestionCount} أصلي</span>
-                        {lesson.answeredCount > 0 && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="font-mono tabular-nums">دقة {lesson.accuracyPercent}%</span>
-                          </>
-                        )}
-                        <span aria-hidden="true">·</span>
-                        <span className="text-amber-800 dark:text-amber-300">بانتظار مطابقة كتاب الوزارة</span>
-                      </div>
                     </div>
 
-                    <div className="flex items-center gap-3 shrink-0">
-                      <div className="hidden sm:block w-24">
-                        <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                          <div
-                            className="h-full bg-[#134e5e] dark:bg-[#5eaec2]"
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
+                    <div className="space-y-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+                        <span className="inline-flex items-center gap-1">
+                          <Layers className="w-3.5 h-3.5" />
+                          {lesson.totalTopicsCount} موضوعات
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="w-3.5 h-3.5" />
+                          نحو {lesson.estimatedMinutes} دقيقة
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <BookOpen className="w-3.5 h-3.5" />
+                          {lesson.contentCompletedTopicsCount}/{lesson.totalTopicsCount} مقروء
+                        </span>
+                        <span className="font-mono tabular-nums">
+                          {lesson.answeredCount}/{lesson.questionCount} سؤال
+                        </span>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => onOpenLesson(lesson.id)}
-                        className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
-                      >
-                        <span>تفاصيل</span>
-                        <ArrowLeft className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onStartPractice(lesson.id)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#134e5e] hover:bg-[#0e3d4a] text-white text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors"
-                      >
-                        <PlayCircle className="w-4 h-4" />
-                        <span>ابدأ التدريب</span>
-                      </button>
+                      <div className="h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                        <div
+                          className="h-full bg-[#134e5e] dark:bg-[#5eaec2] rounded-full transition-all"
+                          style={{ width: `${readingPct}%` }}
+                        />
+                      </div>
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>

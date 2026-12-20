@@ -6,6 +6,7 @@ import {
   computeTopicMastery,
   evaluateEssayWithRubric,
   evaluateObjectiveAnswer,
+  orderQuestionsPedagogically,
   selectBalancedExamQuestions,
 } from './scoring';
 
@@ -46,8 +47,43 @@ test('evaluateEssayWithRubric returns formative rubric feedback explicitly marke
   assert.equal(ev.maxScore, 4);
 });
 
-test('computeTopicMastery never marks a topic mastered from a single lucky answer', () => {
+test('computeTopicMastery separates reading progress from mastery — reading alone never masters a topic', () => {
   const qMap = new Map<string, Question>(ALL_INITIAL_QUESTIONS.map((q) => [q.id, q]));
+
+  // Not started yet
+  const m0 = computeTopicMastery('u1-l1-t3', 'u1-l1', 'u1', [], qMap);
+  assert.equal(m0.learningState, 'not_started');
+  assert.equal(m0.contentCompleted, false);
+
+  // Opened for reading (studying)
+  const mStudying = computeTopicMastery('u1-l1-t3', 'u1-l1', 'u1', [], qMap, Date.now(), {
+    userId: 'u',
+    topicId: 'u1-l1-t3',
+    lessonId: 'u1-l1',
+    unitId: 'u1',
+    startedAt: '2026-12-20T01:00:00Z',
+    lastStudiedAt: '2026-12-20T01:01:00Z',
+    contentCompletedAt: null,
+  });
+  assert.equal(mStudying.learningState, 'studying');
+  assert.equal(mStudying.contentCompleted, false);
+  assert.notEqual(mStudying.masteryLevel, 'mastered');
+
+  // Content read completed, NO practice attempts -> content_completed, NOT mastered!
+  const studyDone = {
+    userId: 'u',
+    topicId: 'u1-l1-t3',
+    lessonId: 'u1-l1',
+    unitId: 'u1',
+    startedAt: '2026-12-20T01:00:00Z',
+    lastStudiedAt: '2026-12-20T01:05:00Z',
+    contentCompletedAt: '2026-12-20T01:05:00Z',
+  };
+  const mRead = computeTopicMastery('u1-l1-t3', 'u1-l1', 'u1', [], qMap, Date.now(), studyDone);
+  assert.equal(mRead.learningState, 'content_completed');
+  assert.equal(mRead.contentCompleted, true);
+  assert.notEqual(mRead.masteryLevel, 'mastered');
+
   const topicQs = ALL_INITIAL_QUESTIONS.filter((q) => q.topicId === 'u1-l1-t3' && q.type !== 'essay');
   const first = topicQs[0];
   const analytical = topicQs.find((q) => q.difficulty !== 'foundational') ?? topicQs[1];
@@ -55,34 +91,50 @@ test('computeTopicMastery never marks a topic mastered from a single lucky answe
   const oneAttempt: QuestionAttempt[] = [
     {
       id: 'a1', userId: 'u', questionId: first.id, lessonId: first.lessonId, unitId: first.unitId, topicId: first.topicId,
-      context: 'practice', studentAnswer: 'ب', isCorrect: true, hintUsed: false, explanationViewed: true,
-      timeSpentSeconds: 10, attemptNumber: 1, createdAt: '2026-12-20T01:00:00Z',
+      context: 'topic_practice', studentAnswer: 'ب', isCorrect: true, hintUsed: false, explanationViewed: true,
+      timeSpentSeconds: 10, attemptNumber: 1, createdAt: '2026-12-20T01:06:00Z',
     },
   ];
-  const m1 = computeTopicMastery('u1-l1-t3', 'u1-l1', 'u1', oneAttempt, qMap);
+  const m1 = computeTopicMastery('u1-l1-t3', 'u1-l1', 'u1', oneAttempt, qMap, Date.now(), studyDone);
   assert.notEqual(m1.masteryLevel, 'mastered');
+  assert.equal(m1.learningState, 'practice_completed');
 
   // Hint-assisted attempts should not count as independent mastery
   const hintedTwo: QuestionAttempt[] = [
     ...oneAttempt,
     {
       id: 'a2', userId: 'u', questionId: analytical.id, lessonId: analytical.lessonId, unitId: analytical.unitId, topicId: analytical.topicId,
-      context: 'practice', studentAnswer: 'ب', isCorrect: true, hintUsed: true, explanationViewed: true,
-      timeSpentSeconds: 15, attemptNumber: 1, createdAt: '2026-12-20T01:05:00Z',
+      context: 'topic_practice', studentAnswer: 'ب', isCorrect: true, hintUsed: true, explanationViewed: true,
+      timeSpentSeconds: 15, attemptNumber: 1, createdAt: '2026-12-20T01:07:00Z',
     },
   ];
-  assert.notEqual(computeTopicMastery('u1-l1-t3', 'u1-l1', 'u1', hintedTwo, qMap).masteryLevel, 'mastered');
+  assert.notEqual(computeTopicMastery('u1-l1-t3', 'u1-l1', 'u1', hintedTwo, qMap, Date.now(), studyDone).masteryLevel, 'mastered');
 
   // Two independent distinct questions including analytical -> mastered
   const masteredTwo: QuestionAttempt[] = [
     ...oneAttempt,
     {
       id: 'a3', userId: 'u', questionId: analytical.id, lessonId: analytical.lessonId, unitId: analytical.unitId, topicId: analytical.topicId,
-      context: 'practice', studentAnswer: 'ب', isCorrect: true, hintUsed: false, explanationViewed: true,
+      context: 'topic_practice', studentAnswer: 'ب', isCorrect: true, hintUsed: false, explanationViewed: true,
       timeSpentSeconds: 20, attemptNumber: 1, createdAt: '2026-12-20T01:10:00Z',
     },
   ];
-  assert.equal(computeTopicMastery('u1-l1-t3', 'u1-l1', 'u1', masteredTwo, qMap).masteryLevel, 'mastered');
+  const mMastered = computeTopicMastery('u1-l1-t3', 'u1-l1', 'u1', masteredTwo, qMap, Date.now(), studyDone);
+  assert.equal(mMastered.masteryLevel, 'mastered');
+  assert.equal(mMastered.learningState, 'mastered');
+});
+
+test('orderQuestionsPedagogically orders recall before understanding/cause/chronology and essay last', () => {
+  const sample = ALL_INITIAL_QUESTIONS.filter((q) => q.lessonId === 'u1-l1');
+  const shuffled = [...sample].reverse();
+  const ordered = orderQuestionsPedagogically(shuffled);
+  assert.equal(ordered.length, sample.length);
+  const firstEssayIdx = ordered.findIndex((q) => q.type === 'essay');
+  assert.ok(firstEssayIdx > 0, 'Essays must appear after objective questions');
+  for (let i = firstEssayIdx; i < ordered.length; i++) {
+    assert.equal(ordered[i].type, 'essay', 'All essay items must be grouped at the end');
+  }
+  assert.equal(ordered[0].skill, 'recall');
 });
 
 test('selectBalancedExamQuestions avoids duplicates and distributes across all 3 units', () => {

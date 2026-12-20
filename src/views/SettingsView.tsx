@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { api } from '../lib/api';
+import { STORAGE_MODE_LABELS } from '../lib/labels';
 
 interface SettingsViewProps {
   theme: 'light' | 'dark';
   fontScale: number;
   highContrast: boolean;
-  madaMode: 'standalone_local' | 'connected';
+  storageMode: 'postgres' | 'dev_json' | 'ephemeral_warning';
   aiAvailable: boolean;
   onUpdate: (next: { theme: 'light' | 'dark'; fontScale: number; highContrast: boolean }) => void;
 }
@@ -14,7 +15,7 @@ export function SettingsView({
   theme,
   fontScale,
   highContrast,
-  madaMode,
+  storageMode,
   aiAvailable,
   onUpdate,
 }: SettingsViewProps) {
@@ -96,7 +97,7 @@ export function SettingsView({
             className="w-full accent-[#134e5e]"
           />
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            يُطبَّق الحجم فوراً على نصوص الأسئلة والشروحات لتسهيل القراءة على جميع الشاشات.
+            يُطبَّق الحجم فوراً على نصوص الشرح والأسئلة لتسهيل القراءة على جميع الشاشات.
           </p>
         </div>
 
@@ -120,16 +121,14 @@ export function SettingsView({
       </section>
 
       <section className="bg-white dark:bg-[#141e22] rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 space-y-3 text-sm text-slate-700 dark:text-slate-300">
-        <h2 className="font-display font-bold text-lg text-slate-900 dark:text-white">
-          الخصوصية والتكامل المستقبلي
-        </h2>
+        <h2 className="font-display font-bold text-lg text-slate-900 dark:text-white">الخصوصية والبيانات</h2>
         <p className="leading-relaxed">
-          تُحفَظ رموز الجلسة مؤقتاً في ذاكرة التطبيق فقط ولا تُخزَّن في مساحة التخزين المحلية للمتصفح. لا يجمع التطبيق أي بيانات شخصية غير ضرورية عن الطلاب.
+          تُحفَظ رموز الجلسة مؤقتاً في ذاكرة التطبيق فقط ولا تُخزَّن في مساحة التخزين المحلية للمتصفح، وتُشفَّر كلمات المرور على الخادم. لا تجمع المنصة أي بيانات شخصية غير ضرورية.
         </p>
         <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1 text-xs text-slate-600 dark:text-slate-400">
-          <div>اللغة النشطة: العربية (RTL) — لن تُفعَّل واجهة إنجليزية إلا بعد دعمها بالكامل.</div>
-          <div>وضع التكامل مع مدى أكاديمي: {madaMode === 'standalone_local' ? 'تشغيل مستقل (جاهز للربط عبر /api/learning/v1)' : 'متصل'}.</div>
-          <div>الشرح الذكي المساعد (Gemini): {aiAvailable ? 'متاح على الخادم عند الطلب' : 'غير مفعّل حالياً (التعلم الأساسي يعمل بالكامل بدونه)'}.</div>
+          <div>اللغة النشطة: العربية (RTL).</div>
+          <div>حالة التخزين: {STORAGE_MODE_LABELS[storageMode] ?? storageMode}.</div>
+          <div>الشرح المساعد الإضافي: {aiAvailable ? 'متاح عند الطلب' : 'غير مفعّل حالياً (التعلم الأساسي يعمل بالكامل بدونه)'}.</div>
         </div>
       </section>
     </div>

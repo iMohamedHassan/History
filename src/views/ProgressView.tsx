@@ -4,15 +4,22 @@ import { api, type ProgressResponse } from '../lib/api';
 import { formatDateAr, QUESTION_TYPE_LABELS } from '../lib/labels';
 
 const EVENT_LABELS: Record<string, string> = {
+  topic_started: 'بدء دراسة موضوع',
+  topic_content_completed: 'إتمام قراءة موضوع',
   question_answered: 'إجابة سؤال',
-  lesson_practice_completed: 'إتمام جلسة تدريب درس',
+  topic_practice_completed: 'إتمام تدريب موضوع',
+  lesson_practice_completed: 'إتمام تدريب درس',
   lesson_mastered: 'إتقان درس',
   unit_exam_completed: 'إتمام اختبار',
   semester_exam_completed: 'إتمام اختبار الفصل الأول',
   revision_session_completed: 'إتمام جلسة مراجعة',
 };
 
-export function ProgressView() {
+interface ProgressViewProps {
+  onOpenTopic?: (topicId: string) => void;
+}
+
+export function ProgressView({ onOpenTopic }: ProgressViewProps) {
   const [data, setData] = useState<ProgressResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -43,34 +50,36 @@ export function ProgressView() {
           التقدم والتحليلات
         </h1>
         <p className="text-sm text-slate-600 dark:text-slate-300">
-          جميع الأرقام أدناه محسوبة مباشرة من محاولاتك المسجلة دون أي إحصاءات مصطنعة أو رصيد مكافآت وهمي.
+          جميع المؤشرات محسوبة مباشرة من دراسة الموضوعات ومحاولاتك المسجلة دون أي أرقام مصطنعة.
         </p>
       </header>
 
-      {/* Summary Row */}
+      {/* Reading vs Mastery Summary Row */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white dark:bg-[#141e22] rounded-2xl border border-slate-200 dark:border-slate-800 p-5">
-          <div className="text-xs text-slate-500 dark:text-slate-400">إجمالي المحاولات</div>
-          <div className="font-mono text-2xl font-bold tabular-nums text-slate-900 dark:text-white mt-1">
-            {data.totalAttempts}
+          <div className="text-xs text-slate-500 dark:text-slate-400">موضوعات تمت قراءتها</div>
+          <div className="font-mono text-2xl font-bold tabular-nums text-[#134e5e] dark:text-[#7ac2d4] mt-1">
+            {data.contentCompletedTopics}
+            <span className="text-sm font-normal text-slate-400">/{data.totalTopics}</span>
           </div>
         </div>
         <div className="bg-white dark:bg-[#141e22] rounded-2xl border border-slate-200 dark:border-slate-800 p-5">
-          <div className="text-xs text-slate-500 dark:text-slate-400">محاولات موضوعية</div>
-          <div className="font-mono text-2xl font-bold tabular-nums text-slate-900 dark:text-white mt-1">
-            {data.objectiveAttempts}
+          <div className="text-xs text-slate-500 dark:text-slate-400">موضوعات مُتقَنة بالتطبيق</div>
+          <div className="font-mono text-2xl font-bold tabular-nums text-emerald-700 dark:text-emerald-400 mt-1">
+            {data.masteredTopics}
+            <span className="text-sm font-normal text-slate-400">/{data.totalTopics}</span>
           </div>
         </div>
         <div className="bg-white dark:bg-[#141e22] rounded-2xl border border-slate-200 dark:border-slate-800 p-5">
           <div className="text-xs text-slate-500 dark:text-slate-400">الدقة الكلية</div>
-          <div className="font-mono text-2xl font-bold tabular-nums text-[#134e5e] dark:text-[#7ac2d4] mt-1">
+          <div className="font-mono text-2xl font-bold tabular-nums text-slate-900 dark:text-white mt-1">
             {data.objectiveAttempts > 0 ? `${data.overallAccuracyPercent}%` : '—'}
           </div>
         </div>
         <div className="bg-white dark:bg-[#141e22] rounded-2xl border border-slate-200 dark:border-slate-800 p-5">
-          <div className="text-xs text-slate-500 dark:text-slate-400">استخدمت تلميحاً</div>
-          <div className="font-mono text-2xl font-bold tabular-nums text-[#b5652b] dark:text-[#e59862] mt-1">
-            {data.hintedAttempts}
+          <div className="text-xs text-slate-500 dark:text-slate-400">إجمالي المحاولات</div>
+          <div className="font-mono text-2xl font-bold tabular-nums text-slate-900 dark:text-white mt-1">
+            {data.totalAttempts}
           </div>
         </div>
       </section>
@@ -136,7 +145,17 @@ export function ProgressView() {
               {data.strongTopics.map((t) => (
                 <li key={t.topicId} className="py-2.5 flex justify-between gap-2">
                   <div>
-                    <div className="font-medium text-slate-900 dark:text-white">{t.topicTitle}</div>
+                    {onOpenTopic ? (
+                      <button
+                        type="button"
+                        onClick={() => onOpenTopic(t.topicId)}
+                        className="font-medium text-slate-900 dark:text-white hover:text-[#134e5e] dark:hover:text-[#5eaec2] text-right"
+                      >
+                        {t.topicTitle}
+                      </button>
+                    ) : (
+                      <div className="font-medium text-slate-900 dark:text-white">{t.topicTitle}</div>
+                    )}
                     <div className="text-xs text-slate-500 dark:text-slate-400">{t.lessonTitle}</div>
                   </div>
                   <span className="font-mono font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
@@ -159,7 +178,17 @@ export function ProgressView() {
               {data.weakTopics.map((t) => (
                 <li key={t.topicId} className="py-2.5 flex justify-between gap-2">
                   <div>
-                    <div className="font-medium text-slate-900 dark:text-white">{t.topicTitle}</div>
+                    {onOpenTopic ? (
+                      <button
+                        type="button"
+                        onClick={() => onOpenTopic(t.topicId)}
+                        className="font-medium text-slate-900 dark:text-white hover:text-[#134e5e] dark:hover:text-[#5eaec2] text-right"
+                      >
+                        {t.topicTitle}
+                      </button>
+                    ) : (
+                      <div className="font-medium text-slate-900 dark:text-white">{t.topicTitle}</div>
+                    )}
                     <div className="text-xs text-slate-500 dark:text-slate-400">{t.lessonTitle}</div>
                   </div>
                   <span className="font-mono font-bold tabular-nums text-amber-700 dark:text-amber-400">
@@ -172,18 +201,16 @@ export function ProgressView() {
         </section>
       </div>
 
-      {/* MadaAcademy Learning Events Log (NO fake Coins/XP!) */}
+      {/* Neutral Recent Activity Log */}
       <section className="bg-white dark:bg-[#141e22] rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-3">
         <div>
-          <h2 className="font-display font-bold text-lg text-slate-900 dark:text-white">
-            سجل أحداث التعلم (جاهز للتكامل مع مدى أكاديمي)
-          </h2>
+          <h2 className="font-display font-bold text-lg text-slate-900 dark:text-white">سجل النشاط التعليمي</h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            تُسجَّل الأحداث محلياً دون إنشاء نظام عملات أو نقاط XP مكرر؛ وعند الربط مستقبلاً يتولى محرك المكافآت في مدى أكاديمي معالجتها.
+            أحدث خطوات الدراسة والتطبيق والاختبارات المسجلة في حسابك.
           </p>
         </div>
         {data.recentEvents.length === 0 ? (
-          <p className="text-sm text-slate-500 dark:text-slate-400 py-2">لا توجد أحداث مسجلة بعد.</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400 py-2">لا توجد أنشطة مسجلة بعد.</p>
         ) : (
           <ul className="divide-y divide-slate-100 dark:divide-slate-800 text-xs sm:text-sm">
             {data.recentEvents.map((ev) => (

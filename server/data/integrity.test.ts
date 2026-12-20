@@ -82,3 +82,33 @@ test('exact PDF page 18 objective answer keys match every original MCQ and True/
     assert.deepEqual(tfs.map((q) => q.correctAnswer), exp.tf, `TF key mismatch in ${lessonId}`);
   }
 });
+
+test('all 31 topics have structured textbook content, valid question links, and zero orphans', () => {
+  const lessons = INITIAL_CURRICULUM.units.flatMap((u) => u.lessons);
+  const topics = lessons.flatMap((l) => l.topics);
+  assert.equal(topics.length, 31, `Expected 31 topics across 12 lessons, got ${topics.length}`);
+
+  const topicIds = new Set(topics.map((t) => t.id));
+  assert.equal(topicIds.size, topics.length, 'No duplicate topic IDs allowed');
+
+  const lessonIds = new Set(lessons.map((l) => l.id));
+  for (const t of topics) {
+    assert.ok(lessonIds.has(t.lessonId), `Topic ${t.id} references unknown lesson ${t.lessonId}`);
+    assert.ok(t.title.trim().length >= 3, `Topic ${t.id} must have title`);
+    assert.ok(t.learningOutcome.trim().length >= 8, `Topic ${t.id} must have learningOutcome`);
+    assert.ok((t.estimatedMinutes ?? 0) >= 1, `Topic ${t.id} must have estimatedMinutes`);
+    assert.ok((t.intro ?? '').trim().length >= 20, `Topic ${t.id} must have textbook intro`);
+    assert.ok(Array.isArray(t.sections) && t.sections.length >= 1, `Topic ${t.id} must have sections`);
+    assert.ok(Array.isArray(t.keyFacts) && t.keyFacts.length >= 1, `Topic ${t.id} must have keyFacts`);
+
+    const topicQuestions = ALL_INITIAL_QUESTIONS.filter((q) => q.topicId === t.id);
+    assert.ok(topicQuestions.length >= 3, `Topic ${t.id} has only ${topicQuestions.length} questions (expected >= 3)`);
+  }
+
+  for (const q of ALL_INITIAL_QUESTIONS) {
+    assert.ok(topicIds.has(q.topicId), `Question ${q.id} has orphan topicId ${q.topicId}`);
+    assert.ok(lessonIds.has(q.lessonId), `Question ${q.id} has orphan lessonId ${q.lessonId}`);
+    assert.ok(q.explanation.trim().length >= 8, `Question ${q.id} missing explanation`);
+    assert.ok(q.correctAnswer !== undefined && q.correctAnswer !== null, `Question ${q.id} missing correctAnswer`);
+  }
+});

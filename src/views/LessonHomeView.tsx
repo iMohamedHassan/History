@@ -1,203 +1,354 @@
-import { ArrowRight, ChevronDown, ChevronUp, PlayCircle } from 'lucide-react';
-import { useState } from 'react';
-import type { LessonDetailResponse } from '../lib/api';
-import { MASTERY_LABELS, QUESTION_TYPE_LABELS } from '../lib/labels';
-import type { QuestionType } from '../../shared/types';
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  CheckCircle2,
+  ClipboardCheck,
+  Clock,
+  Play,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { api, ApiError, type LessonDetailResponse } from '../lib/api';
+import { formatDateAr, LEARNING_STATE_LABELS } from '../lib/labels';
 
 interface LessonHomeViewProps {
-  data: LessonDetailResponse;
+  lessonId: string;
   onBack: () => void;
-  onStartPractice: (lessonId: string, opts?: { topicId?: string; onlyUnanswered?: boolean }) => void;
+  onOpenLesson: (lessonId: string) => void;
+  onOpenTopic: (topicId: string) => void;
+  onStartTopicPractice: (lessonId: string, topicId: string, label: string) => void;
+  onStartLessonPractice: (lessonId: string, label: string) => void;
+  onStartLessonExam: (lessonId: string, title: string) => void;
 }
 
-export function LessonHomeView({ data, onBack, onStartPractice }: LessonHomeViewProps) {
-  const [showTables, setShowTables] = useState(false);
-  const { unit, lesson, stats } = data;
+const STATE_STYLE: Record<string, string> = {
+  not_started: 'text-slate-500 dark:text-slate-400',
+  studying: 'text-[#134e5e] dark:text-[#5eaec2]',
+  content_completed: 'text-emerald-700 dark:text-emerald-400',
+  practice_completed: 'text-[#134e5e] dark:text-[#5eaec2]',
+  needs_revision: 'text-[#b5652b] dark:text-[#e59862]',
+  mastered: 'text-emerald-700 dark:text-emerald-400',
+};
+
+export function LessonHomeView({
+  lessonId,
+  onBack,
+  onOpenLesson,
+  onOpenTopic,
+  onStartTopicPractice,
+  onStartLessonPractice,
+  onStartLessonExam,
+}: LessonHomeViewProps) {
+  const [data, setData] = useState<LessonDetailResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError(null);
+    api
+      .getLesson(lessonId)
+      .then((res) => {
+        if (active) {
+          setData(res);
+          window.scrollTo({ top: 0, behavior: 'auto' });
+        }
+      })
+      .catch((err) => {
+        if (active) setError(err instanceof ApiError ? err.message : 'تعذر تحميل الدرس.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [lessonId]);
+
+  if (loading) {
+    return (
+      <div className="space-y-6 animate-pulse">
+        <div className="h-8 w-64 bg-slate-200 dark:bg-slate-800 rounded" />
+        <div className="h-44 bg-white dark:bg-[#141e22] rounded-2xl border border-slate-200 dark:border-slate-800" />
+      </div>
+    );
+  }
+
+  if (error || !data) {
+    return (
+      <div className="bg-white dark:bg-[#141e22] border border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center space-y-4">
+        <p className="text-slate-700 dark:text-slate-200">{error || 'الدرس غير متاح.'}</p>
+        <button type="button" onClick={onBack} className="px-4 py-2 rounded-lg bg-[#134e5e] text-white text-sm">
+          العودة للمنهج
+        </button>
+      </div>
+    );
+  }
+
+  const { unit, lesson, stats, prevLesson, nextLesson, lessonExams } = data;
+  const nextStudyTopic =
+    lesson.topics.find((t) => !t.mastery.contentCompleted) ?? lesson.topics[0];
+  const readingPercent =
+    stats.totalTopics > 0 ? Math.round((stats.contentCompletedTopics / stats.totalTopics) * 100) : 0;
 
   return (
-    <div className="space-y-6">
-      <button
-        type="button"
-        onClick={onBack}
-        className="inline-flex items-center gap-1.5 text-sm text-slate-600 dark:text-slate-300 hover:text-[#134e5e] dark:hover:text-[#7ac2d4]"
-      >
-        <ArrowRight className="w-4 h-4" />
-        <span>العودة إلى المنهج</span>
-      </button>
-
-      {/* Practice-First Header */}
-      <section className="bg-white dark:bg-[#141e22] rounded-2xl border border-slate-200 dark:border-slate-800 p-6 sm:p-7 flex flex-col lg:flex-row lg:items-start justify-between gap-6">
-        <div className="space-y-3 max-w-3xl">
-          <div className="text-xs text-slate-500 dark:text-slate-400">
-            الوحدة {unit.order}: {unit.title} · الدرس {lesson.order} · {lesson.sourcePages}
-          </div>
-          <h1 className="font-display font-bold text-2xl sm:text-3xl text-slate-900 dark:text-white leading-snug">
-            {lesson.title}
-          </h1>
-          <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
-            {lesson.summary}
-          </p>
-
-          <div className="pt-2 flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={() => onStartPractice(lesson.id)}
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#134e5e] hover:bg-[#0e3d4a] text-white font-display font-bold text-sm sm:text-base transition-colors"
-            >
-              <PlayCircle className="w-5 h-5" />
-              <span>ابدأ جلسة الأسئلة ({stats.totalQuestions})</span>
-            </button>
-            {stats.answeredUnique > 0 && stats.answeredUnique < stats.totalQuestions && (
-              <button
-                type="button"
-                onClick={() => onStartPractice(lesson.id, { onlyUnanswered: true })}
-                className="px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-semibold"
-              >
-                متابعة غير المجاب عنه ({stats.totalQuestions - stats.answeredUnique})
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-3 shrink-0 min-w-[220px]">
-          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700">
-            <div className="text-xs text-slate-500 dark:text-slate-400">أجبت عنها</div>
-            <div className="font-mono text-xl font-bold tabular-nums text-slate-900 dark:text-white mt-0.5">
-              {stats.answeredUnique} / {stats.totalQuestions}
-            </div>
-          </div>
-          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700">
-            <div className="text-xs text-slate-500 dark:text-slate-400">الدقة</div>
-            <div className="font-mono text-xl font-bold tabular-nums text-slate-900 dark:text-white mt-0.5">
-              {stats.answeredUnique > 0 ? `${stats.accuracyPercent}%` : '—'}
-            </div>
-          </div>
-          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 col-span-2 text-xs text-slate-600 dark:text-slate-300">
-            {stats.originalQuestions} سؤالاً أصلياً من الملف التكميلي · {stats.additionalQuestions} سؤالاً إضافياً
-          </div>
-        </div>
-      </section>
-
-      {/* Topic Map */}
-      <section className="bg-white dark:bg-[#141e22] rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6">
-        <h2 className="font-display font-bold text-xl text-slate-900 dark:text-white mb-4">
-          خريطة موضوعات الدرس وحالة الإتقان
-        </h2>
-        <div className="divide-y divide-slate-100 dark:divide-slate-800">
-          {lesson.topics.map((topic) => (
-            <div key={topic.id} className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="space-y-1 min-w-0">
-                <h3 className="font-semibold text-base text-slate-900 dark:text-white">
-                  {topic.title}
-                </h3>
-                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400">
-                  {topic.learningOutcome}
-                </p>
-                <div className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap gap-x-2">
-                  <span>{MASTERY_LABELS[topic.mastery.masteryLevel] ?? topic.mastery.masteryLevel}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-mono tabular-nums">{topic.questionCount} أسئلة</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-mono tabular-nums">{topic.sourcePageRef}</span>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => onStartPractice(lesson.id, { topicId: topic.id })}
-                className="px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-600 text-xs sm:text-sm font-medium text-[#134e5e] dark:text-[#7ac2d4] hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0 whitespace-nowrap"
-              >
-                تدرّب على الموضوع
-              </button>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* Question Categories & Objectives */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <section className="bg-white dark:bg-[#141e22] rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6">
-          <h2 className="font-display font-bold text-lg text-slate-900 dark:text-white mb-3">
-            أهداف التعلم الموجزة
-          </h2>
-          <ul className="space-y-2 text-sm text-slate-700 dark:text-slate-200 list-disc list-inside leading-relaxed">
-            {lesson.objectives.map((obj, idx) => (
-              <li key={idx}>{obj}</li>
-            ))}
-          </ul>
-        </section>
-
-        <section className="bg-white dark:bg-[#141e22] rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6">
-          <h2 className="font-display font-bold text-lg text-slate-900 dark:text-white mb-3">
-            توزيع الأسئلة حسب النوع
-          </h2>
-          <div className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
-            {Object.entries(stats.countsByType).map(([type, count]) => (
-              <div key={type} className="py-2 flex items-center justify-between">
-                <span className="text-slate-700 dark:text-slate-200">
-                  {QUESTION_TYPE_LABELS[type as QuestionType] ?? type}
-                </span>
-                <span className="font-mono font-semibold tabular-nums text-slate-900 dark:text-white">
-                  {count}
-                </span>
-              </div>
-            ))}
-          </div>
-        </section>
+    <div className="space-y-8">
+      {/* Breadcrumb */}
+      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+        <button type="button" onClick={onBack} className="hover:text-[#134e5e] dark:hover:text-[#5eaec2]">
+          المنهج
+        </button>
+        <span>‹</span>
+        <span>الوحدة {unit.order}: {unit.title}</span>
+        <span>‹</span>
+        <span className="text-slate-800 dark:text-slate-200">الدرس {lesson.order}</span>
       </div>
 
-      {/* Collapsible Comparison Tables (Optional reference — NOT lecture-first) */}
-      {lesson.comparisonTables && lesson.comparisonTables.length > 0 && (
-        <section className="bg-white dark:bg-[#141e22] rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+      {/* Lesson Hero */}
+      <header className="bg-white dark:bg-[#141e22] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-8 space-y-6">
+        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-6">
+          <div className="space-y-3 max-w-3xl">
+            <div className="text-xs font-semibold text-[#b5652b] dark:text-[#e59862]">
+              الوحدة {unit.order} · الدرس {lesson.order}
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-display font-bold text-slate-900 dark:text-white leading-snug">
+              {lesson.title}
+            </h1>
+            <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+              {lesson.summary}
+            </p>
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-500 dark:text-slate-400 pt-1">
+              <span className="inline-flex items-center gap-1">
+                <BookOpen className="w-3.5 h-3.5" />
+                {stats.totalTopics} موضوعات دراسية
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <Clock className="w-3.5 h-3.5" />
+                نحو {lesson.estimatedMinutes ?? 15} دقيقة
+              </span>
+              <span>{stats.totalQuestions} سؤالاً تدريبياً</span>
+              <span>{lesson.sourcePages}</span>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row lg:flex-col gap-2.5 shrink-0">
+            {nextStudyTopic && (
+              <button
+                type="button"
+                onClick={() => onOpenTopic(nextStudyTopic.id)}
+                className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#134e5e] hover:bg-[#0e3d4a] text-white text-sm font-semibold transition-colors whitespace-nowrap"
+              >
+                <BookOpen className="w-4 h-4" />
+                <span>
+                  {stats.contentCompletedTopics === 0 ? 'ابدأ دراسة الدرس' : 'متابعة دراسة الدرس'}
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onStartLessonExam(lesson.id, `تقييم درس: ${lesson.title}`)}
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border border-[#134e5e] dark:border-[#5eaec2] text-[#134e5e] dark:text-[#5eaec2] hover:bg-[#e6f0f2] dark:hover:bg-[#1f343c] text-sm font-semibold transition-colors whitespace-nowrap"
+            >
+              <ClipboardCheck className="w-4 h-4" />
+              <span>تقييم الدرس الشامل</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Reading vs Mastery Progress Strip */}
+        <div className="pt-4 border-t border-slate-100 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-3 gap-6">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-slate-500 dark:text-slate-400">دراسة المحتوى</span>
+              <span className="font-mono font-bold tabular-nums text-slate-800 dark:text-slate-100">
+                {stats.contentCompletedTopics} / {stats.totalTopics}
+              </span>
+            </div>
+            <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+              <div
+                className="h-full bg-[#134e5e] dark:bg-[#5eaec2] rounded-full transition-all"
+                style={{ width: `${readingPercent}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-slate-500 dark:text-slate-400">الموضوعات المُتقَنة بالتطبيق</span>
+              <span className="font-mono font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+                {stats.masteredTopics} / {stats.totalTopics}
+              </span>
+            </div>
+            <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+              <div
+                className="h-full bg-emerald-600 dark:bg-emerald-500 rounded-full transition-all"
+                style={{
+                  width: `${stats.totalTopics > 0 ? Math.round((stats.masteredTopics / stats.totalTopics) * 100) : 0}%`,
+                }}
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between sm:justify-end gap-6 text-sm">
+            <div>
+              <div className="text-xs text-slate-500 dark:text-slate-400">الأسئلة المُجابة</div>
+              <div className="font-mono font-bold tabular-nums text-slate-900 dark:text-white">
+                {stats.answeredUnique} / {stats.totalQuestions}
+              </div>
+            </div>
+            <div>
+              <div className="text-xs text-slate-500 dark:text-slate-400">الدقة</div>
+              <div className="font-mono font-bold tabular-nums text-[#134e5e] dark:text-[#5eaec2]">
+                {stats.accuracyPercent}%
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {/* Learning Objectives */}
+      <section className="bg-white dark:bg-[#141e22] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-3">
+        <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">أهداف الدرس</h2>
+        <ul className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+          {lesson.objectives.map((obj, idx) => (
+            <li key={idx} className="flex items-start gap-2.5 text-sm text-slate-700 dark:text-slate-200 leading-6">
+              <CheckCircle2 className="w-4 h-4 text-[#134e5e] dark:text-[#5eaec2] shrink-0 mt-1" />
+              <span>{obj}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {/* Ordered Topics List (Primary Learning Path) */}
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-xl font-display font-bold text-slate-900 dark:text-white">موضوعات الدرس بالترتيب</h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              ادرس كل موضوع بالترتيب ثم أجب عن أسئلته الخاصة قبل الانتقال للتقييم الشامل.
+            </p>
+          </div>
           <button
             type="button"
-            onClick={() => setShowTables((v) => !v)}
-            className="w-full px-5 sm:px-6 py-4 flex items-center justify-between text-right font-display font-bold text-base text-slate-900 dark:text-white hover:bg-slate-50 dark:hover:bg-slate-800/40"
+            onClick={() => onStartLessonPractice(lesson.id, lesson.title)}
+            className="text-xs font-semibold text-[#134e5e] dark:text-[#5eaec2] hover:underline"
           >
-            <span>جداول المقارنة والملخص المرجعي ({lesson.comparisonTables.length})</span>
-            {showTables ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
+            تدريب شامل على كل أسئلة الدرس ({stats.totalQuestions})
           </button>
-          {showTables && (
-            <div className="px-5 sm:px-6 pb-6 space-y-6 border-t border-slate-100 dark:border-slate-800 pt-4">
-              {lesson.comparisonTables.map((tbl, idx) => (
-                <div key={idx} className="space-y-2">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <h3 className="font-semibold text-sm sm:text-base text-slate-900 dark:text-white">
-                      {tbl.title}
-                    </h3>
-                    <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
-                      {tbl.sourcePageRef}
+        </div>
+
+        <ol className="space-y-3">
+          {lesson.topics.map((topic, idx) => (
+            <li
+              key={topic.id}
+              className="bg-white dark:bg-[#141e22] border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:border-[#134e5e]/50 dark:hover:border-[#5eaec2]/50 transition-colors"
+            >
+              <div className="flex items-start gap-4 min-w-0">
+                <div className="w-9 h-9 rounded-lg bg-[#e6f0f2] dark:bg-[#1f343c] text-[#134e5e] dark:text-[#6cb8cb] font-mono font-bold text-sm flex items-center justify-center shrink-0">
+                  {idx + 1}
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => onOpenTopic(topic.id)}
+                    className="text-right font-display font-bold text-base text-slate-900 dark:text-white hover:text-[#134e5e] dark:hover:text-[#5eaec2] transition-colors"
+                  >
+                    {topic.title}
+                  </button>
+                  <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-6">
+                    {topic.learningOutcome}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs pt-0.5">
+                    <span className={`font-semibold ${STATE_STYLE[topic.mastery.learningState] ?? ''}`}>
+                      {LEARNING_STATE_LABELS[topic.mastery.learningState] ?? topic.mastery.learningState}
                     </span>
-                  </div>
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm border-collapse">
-                      <thead>
-                        <tr className="bg-slate-50 dark:bg-slate-900/60 border-b border-slate-200 dark:border-slate-700">
-                          {tbl.headers.map((h, hi) => (
-                            <th key={hi} className="text-right p-3 font-semibold text-slate-800 dark:text-slate-100">
-                              {h}
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                        {tbl.rows.map((row, ri) => (
-                          <tr key={ri}>
-                            {row.map((cell, ci) => (
-                              <td key={ci} className="p-3 text-slate-700 dark:text-slate-200 leading-relaxed">
-                                {cell}
-                              </td>
-                            ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                    <span className="text-slate-500 dark:text-slate-400">
+                      نحو {topic.estimatedMinutes ?? 5} دقائق
+                    </span>
+                    <span className="text-slate-500 dark:text-slate-400">
+                      {topic.questionCount} سؤالاً خاصاً بالموضوع
+                    </span>
+                    {topic.mastery.attemptsCount > 0 && (
+                      <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                        دقة {topic.mastery.accuracyPercent}%
+                      </span>
+                    )}
                   </div>
                 </div>
-              ))}
-            </div>
-          )}
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0 pr-13 md:pr-0">
+                <button
+                  type="button"
+                  onClick={() => onOpenTopic(topic.id)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#134e5e] hover:bg-[#0e3d4a] text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                >
+                  <BookOpen className="w-3.5 h-3.5" />
+                  <span>{topic.mastery.contentCompleted ? 'مراجعة الشرح' : 'دراسة الموضوع'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onStartTopicPractice(lesson.id, topic.id, topic.title)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap"
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  <span>تدريب ({topic.questionCount})</span>
+                </button>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      {/* Previous Lesson Assessments History */}
+      {lessonExams.length > 0 && (
+        <section className="bg-white dark:bg-[#141e22] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-3">
+          <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">سجل تقييمات هذا الدرس</h2>
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {lessonExams.slice(0, 4).map((ex) => (
+              <div key={ex.id} className="py-2.5 flex items-center justify-between text-sm">
+                <span className="text-slate-600 dark:text-slate-300">{formatDateAr(ex.submittedAt)}</span>
+                <span className="font-mono font-bold tabular-nums text-[#134e5e] dark:text-[#5eaec2]">
+                  {ex.objectiveScorePercent}% ({ex.questionCount} سؤالاً)
+                </span>
+              </div>
+            ))}
+          </div>
         </section>
       )}
+
+      {/* Prev / Next Lesson */}
+      <nav aria-label="التنقل بين الدروس" className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-200 dark:border-slate-800">
+        {prevLesson ? (
+          <button
+            type="button"
+            onClick={() => onOpenLesson(prevLesson.id)}
+            className="text-right p-4 rounded-xl bg-white dark:bg-[#141e22] border border-slate-200 dark:border-slate-800 hover:border-[#134e5e] transition-colors flex items-center gap-3"
+          >
+            <ArrowRight className="w-4 h-4 text-[#134e5e] shrink-0" />
+            <div className="min-w-0">
+              <div className="text-xs text-slate-500 dark:text-slate-400">الدرس السابق</div>
+              <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">{prevLesson.title}</div>
+            </div>
+          </button>
+        ) : (
+          <div />
+        )}
+        {nextLesson && (
+          <button
+            type="button"
+            onClick={() => onOpenLesson(nextLesson.id)}
+            className="text-left p-4 rounded-xl bg-white dark:bg-[#141e22] border border-slate-200 dark:border-slate-800 hover:border-[#134e5e] transition-colors flex items-center justify-end gap-3"
+          >
+            <div className="min-w-0">
+              <div className="text-xs text-slate-500 dark:text-slate-400">الدرس التالي</div>
+              <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">{nextLesson.title}</div>
+            </div>
+            <ArrowLeft className="w-4 h-4 text-[#134e5e] shrink-0" />
+          </button>
+        )}
+      </nav>
     </div>
   );
 }

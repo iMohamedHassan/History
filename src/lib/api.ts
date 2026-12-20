@@ -5,7 +5,7 @@ import type {
   ExamAttempt,
   ExamConfig,
   ExamTemplate,
-  LearningEvent,
+  LearningActivityEvent,
   Lesson,
   MistakeItem,
   PracticeFeedbackResponse,
@@ -14,11 +14,14 @@ import type {
   Question,
   SourceConflict,
   SourceDocument,
+  Topic,
+  TopicLearningState,
   TopicMasteryRecord,
+  TopicStudyStateRecord,
   UserProfile,
 } from '../../shared/types';
 
-const API_BASE = '/api/learning/v1';
+const API_BASE = '/api/v1';
 
 // Security: store Bearer tokens strictly in JS memory (never localStorage/sessionStorage).
 let studentToken: string | null = null;
@@ -77,31 +80,81 @@ async function request<T>(
   return payload as T;
 }
 
+export interface AuthConfigResponse {
+  demoEnabled: boolean;
+  adminClaimed: boolean;
+  adminEnvConfigured: boolean;
+  adminBootstrapAllowed: boolean;
+  storageMode: 'postgres' | 'dev_json' | 'ephemeral_warning';
+}
+
 export interface LessonDetailResponse {
   unit: { id: string; order: number; title: string };
   lesson: Omit<Lesson, 'topics'> & {
-    topics: Array<Lesson['topics'][number] & { questionCount: number; mastery: TopicMasteryRecord }>;
+    topics: Array<Topic & { questionCount: number; mastery: TopicMasteryRecord }>;
   };
+  prevLesson: { id: string; title: string } | null;
+  nextLesson: { id: string; title: string } | null;
+  lessonExams: Array<{
+    id: string;
+    submittedAt: string;
+    objectiveScorePercent: number;
+    questionCount: number;
+  }>;
   stats: {
     totalQuestions: number;
     originalQuestions: number;
     additionalQuestions: number;
     answeredUnique: number;
+    contentCompletedTopics: number;
+    masteredTopics: number;
+    totalTopics: number;
     accuracyPercent: number;
     countsByType: Record<string, number>;
   };
   questionsPreview: PublicQuestion[];
 }
 
+export interface TopicDetailResponse {
+  unit: { id: string; order: number; title: string };
+  lesson: { id: string; order: number; title: string; sourcePages: string };
+  topic: Topic;
+  topicIndex: number;
+  totalTopicsInLesson: number;
+  prevTopic: { id: string; title: string; lessonId: string; lessonTitle: string } | null;
+  nextTopic: { id: string; title: string; lessonId: string; lessonTitle: string } | null;
+  questionCount: number;
+  objectiveCount: number;
+  essayCount: number;
+  mastery: TopicMasteryRecord;
+}
+
+export interface EnrichedCurriculumTopic {
+  id: string;
+  lessonId: string;
+  order: number;
+  title: string;
+  estimatedMinutes: number;
+  learningOutcome: string;
+  sourcePageRef: string;
+  learningState: TopicLearningState;
+  contentCompleted: boolean;
+  questionCount: number;
+}
+
 export interface EnrichedCurriculum extends Omit<Curriculum, 'units'> {
   units: Array<
     Omit<Curriculum['units'][number], 'lessons'> & {
       lessons: Array<
-        Lesson & {
+        Omit<Lesson, 'topics'> & {
+          topics: EnrichedCurriculumTopic[];
+          estimatedMinutes: number;
           questionCount: number;
           originalQuestionCount: number;
           answeredCount: number;
           accuracyPercent: number;
+          studiedTopicsCount: number;
+          contentCompletedTopicsCount: number;
           masteredTopicsCount: number;
           totalTopicsCount: number;
           completionState: 'mastered' | 'in_progress' | 'not_started';
@@ -116,6 +169,10 @@ export interface ProgressResponse {
   objectiveAttempts: number;
   hintedAttempts: number;
   overallAccuracyPercent: number;
+  totalTopics: number;
+  studiedTopics: number;
+  contentCompletedTopics: number;
+  masteredTopics: number;
   byUnit: Array<{
     unitId: string;
     title: string;
@@ -132,6 +189,10 @@ export interface ProgressResponse {
     attempts: number;
     correct: number;
     accuracyPercent: number;
+    topicsTotal: number;
+    topicsStudied: number;
+    topicsContentCompleted: number;
+    topicsMastered: number;
   }>;
   byType: Array<{
     type: string;
@@ -153,7 +214,7 @@ export interface ProgressResponse {
     lessonTitle: string;
     mastery: TopicMasteryRecord;
   }>;
-  recentEvents: LearningEvent[];
+  recentEvents: LearningActivityEvent[];
 }
 
 export interface AdminOverviewResponse {
@@ -161,6 +222,10 @@ export interface AdminOverviewResponse {
     totalSources: number;
     processedSources: number;
     awaitingUploadSources: number;
+    totalUnits: number;
+    totalLessons: number;
+    totalTopics: number;
+    unpublishedTopicsCount: number;
     totalOriginalQuestions: number;
     targetOriginalQuestions: number;
     totalAdditionalQuestions: number;
@@ -177,6 +242,8 @@ export interface AdminOverviewResponse {
       unitOrder: number;
       lessonId: string;
       lessonTitle: string;
+      topicsCount: number;
+      published: boolean;
       originalCount: number;
       additionalCount: number;
       assessmentCount: number;
@@ -190,25 +257,40 @@ export interface AdminOverviewResponse {
   };
   analytics: {
     activeLearners: number;
+    registeredStudents: number;
     totalAttempts: number;
     overallAccuracyPercent: number;
     submittedExamsCount: number;
   };
+  storageMode: 'postgres' | 'dev_json' | 'ephemeral_warning';
   sources: SourceDocument[];
   conflicts: SourceConflict[];
   aiAvailable: boolean;
 }
 
 export const api = {
-  // Auth
-  health: () =>
-    request<{
-      ok: boolean;
-      aiAvailable: boolean;
-      madaIntegrationMode: 'standalone_local' | 'connected';
-      adminClaimed: boolean;
-      adminEnvConfigured: boolean;
-    }>('/health', {}, 'public'),
+  // Auth & Config
+  authConfig: () => request<AuthConfigResponse>('/auth/config', {}, 'public'),
+
+  registerStudent: async (body: { displayName: string; email: string; password: string }) => {
+    const data = await request<{ token: string; user: UserProfile }>(
+      '/auth/register',
+      { method: 'POST', body: JSON.stringify(body) },
+      'public'
+    );
+    setStudentToken(data.token);
+    return data.user;
+  },
+
+  loginStudent: async (body: { email: string; password: string }) => {
+    const data = await request<{ token: string; user: UserProfile }>(
+      '/auth/login',
+      { method: 'POST', body: JSON.stringify(body) },
+      'public'
+    );
+    setStudentToken(data.token);
+    return data.user;
+  },
 
   initDemoStudent: async () => {
     const data = await request<{ token: string; user: UserProfile }>(
@@ -220,8 +302,20 @@ export const api = {
     return data.user;
   },
 
+  logoutStudent: async () => {
+    if (studentToken) {
+      await request('/auth/logout', { method: 'POST' }, 'student').catch(() => undefined);
+    }
+    setStudentToken(null);
+  },
+
   adminStatus: () =>
-    request<{ claimed: boolean; envConfigured: boolean }>('/auth/admin-status', {}, 'public'),
+    request<{
+      claimed: boolean;
+      envConfigured: boolean;
+      bootstrapAllowed: boolean;
+      storageMode: 'postgres' | 'dev_json' | 'ephemeral_warning';
+    }>('/auth/admin-status', {}, 'public'),
 
   adminClaim: async (passcode: string) => {
     const data = await request<{ token: string; user: UserProfile }>(
@@ -254,6 +348,18 @@ export const api = {
   getDashboard: () => request<DashboardSummary>('/dashboard'),
   getCurriculum: () => request<{ curriculum: EnrichedCurriculum }>('/curriculum'),
   getLesson: (lessonId: string) => request<LessonDetailResponse>(`/lessons/${encodeURIComponent(lessonId)}`),
+
+  getTopic: (topicId: string) => request<TopicDetailResponse>(`/topics/${encodeURIComponent(topicId)}`),
+  startTopic: (topicId: string) =>
+    request<{ studyState: TopicStudyStateRecord; mastery: TopicMasteryRecord }>(
+      `/topics/${encodeURIComponent(topicId)}/start`,
+      { method: 'POST' }
+    ),
+  completeTopicContent: (topicId: string) =>
+    request<{ studyState: TopicStudyStateRecord; mastery: TopicMasteryRecord }>(
+      `/topics/${encodeURIComponent(topicId)}/complete-content`,
+      { method: 'POST' }
+    ),
 
   getQuestions: (params: Record<string, string | undefined>) => {
     const qs = new URLSearchParams();
@@ -290,7 +396,7 @@ export const api = {
     hintUsed: boolean;
     timeSpentSeconds: number;
     sessionId?: string;
-    context?: 'practice' | 'mistakes_retry' | 'revision';
+    context?: 'practice' | 'mistakes_retry' | 'revision' | 'topic_practice';
     useAiFeedback?: boolean;
   }) =>
     request<PracticeFeedbackResponse>('/practice/submit', {
@@ -299,7 +405,7 @@ export const api = {
     }),
 
   askAiExplain: (questionId: string, studentAnswer: string) =>
-    request<{ explanation: string; sourceRefs: string[] }>('/ai/explain', {
+    request<{ explanation: string; sourceCitation: string }>('/ai/explain', {
       method: 'POST',
       body: JSON.stringify({ questionId, studentAnswer }),
     }),
@@ -365,7 +471,7 @@ export const api = {
   getSettings: () =>
     request<{
       settings: { theme: 'light' | 'dark'; fontScale: number; highContrast: boolean };
-      madaIntegrationMode: 'standalone_local' | 'connected';
+      storageMode: 'postgres' | 'dev_json' | 'ephemeral_warning';
     }>('/settings'),
   saveSettings: (settings: { theme: 'light' | 'dark'; fontScale: number; highContrast: boolean }) =>
     request<{ settings: { theme: 'light' | 'dark'; fontScale: number; highContrast: boolean } }>('/settings', {
@@ -375,6 +481,31 @@ export const api = {
 
   // Admin
   adminOverview: () => request<AdminOverviewResponse>('/admin/overview', {}, 'admin'),
+  adminCurriculum: () => request<{ curriculum: Curriculum }>('/admin/curriculum', {}, 'admin'),
+  adminUpdateLesson: (lessonId: string, patch: Partial<Lesson>) =>
+    request<{ lesson: Lesson }>(
+      `/admin/lessons/${encodeURIComponent(lessonId)}`,
+      { method: 'PATCH', body: JSON.stringify(patch) },
+      'admin'
+    ),
+  adminCreateTopic: (lessonId: string, body: Partial<Topic>) =>
+    request<{ topic: Topic }>(
+      `/admin/lessons/${encodeURIComponent(lessonId)}/topics`,
+      { method: 'POST', body: JSON.stringify(body) },
+      'admin'
+    ),
+  adminUpdateTopic: (topicId: string, patch: Partial<Topic>) =>
+    request<{ topic: Topic }>(
+      `/admin/topics/${encodeURIComponent(topicId)}`,
+      { method: 'PATCH', body: JSON.stringify(patch) },
+      'admin'
+    ),
+  adminReorderTopics: (lessonId: string, topicIds: string[]) =>
+    request<{ topics: Topic[] }>(
+      `/admin/lessons/${encodeURIComponent(lessonId)}/topics/reorder`,
+      { method: 'POST', body: JSON.stringify({ topicIds }) },
+      'admin'
+    ),
   adminQuestions: (params: Record<string, string | undefined>) => {
     const qs = new URLSearchParams();
     Object.entries(params).forEach(([k, v]) => {
@@ -383,6 +514,12 @@ export const api = {
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     return request<{ total: number; questions: Question[] }>(`/admin/questions${suffix}`, {}, 'admin');
   },
+  adminCreateQuestion: (body: Partial<Question>) =>
+    request<{ question: Question }>(
+      '/admin/questions',
+      { method: 'POST', body: JSON.stringify(body) },
+      'admin'
+    ),
   adminUpdateQuestion: (id: string, patch: Partial<Question>) =>
     request<{ question: Question }>(
       `/admin/questions/${encodeURIComponent(id)}`,
@@ -409,7 +546,7 @@ export const api = {
     ),
   adminAuditLogs: () => request<{ logs: AdminAuditLog[] }>('/admin/audit-logs', {}, 'admin'),
   adminLearningEvents: () =>
-    request<{ mode: string; events: LearningEvent[] }>('/admin/learning-events', {}, 'admin'),
+    request<{ events: LearningActivityEvent[] }>('/admin/learning-events', {}, 'admin'),
   adminExportFile: async (format: 'json' | 'csv') => {
     const res = await fetch(`${API_BASE}/admin/export/questions.${format}`, {
       headers: adminToken ? { Authorization: `Bearer ${adminToken}` } : {},
@@ -419,7 +556,7 @@ export const api = {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `mada-history-questions.${format}`;
+    a.download = `national-history-questions.${format}`;
     a.click();
     URL.revokeObjectURL(url);
   },

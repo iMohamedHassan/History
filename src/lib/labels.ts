@@ -72,6 +72,21 @@ export const MASTERY_LABELS: Record<string, string> = {
   needs_revision: 'يحتاج مراجعة',
 };
 
+export const LEARNING_STATE_LABELS: Record<string, string> = {
+  not_started: 'لم يبدأ',
+  studying: 'قيد الدراسة',
+  content_completed: 'تمت دراسة المحتوى',
+  practice_completed: 'تم التطبيق',
+  needs_revision: 'يحتاج مراجعة',
+  mastered: 'مُتقَن',
+};
+
+export const STORAGE_MODE_LABELS: Record<string, string> = {
+  postgres: 'قاعدة بيانات PostgreSQL دائمة',
+  dev_json: 'تخزين محلي لبيئة التطوير',
+  ephemeral_warning: 'تخزين مؤقت (يُنصح بربط PostgreSQL)',
+};
+
 export function formatAnswerForDisplay(
   ans: string | boolean | string[] | Record<string, string> | null | undefined,
   questionType?: QuestionType

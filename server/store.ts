@@ -1,17 +1,7 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import type {
   AdminAuditLog,
-  Curriculum,
-  ExamAttempt,
-  ExamTemplate,
-  LearningEvent,
-  PracticeSession,
-  Question,
-  QuestionAttempt,
-  SourceConflict,
-  SourceDocument,
+  TopicStudyStateRecord,
   UserProfile,
 } from '../shared/types';
 import {
@@ -21,39 +11,14 @@ import {
   INITIAL_EXAM_TEMPLATES,
   INITIAL_SOURCES,
 } from './data';
-
-interface StoredUser extends UserProfile {
-  passwordHash?: string; // scrypt salt:hash (never returned to client)
-}
-
-interface StoredSession {
-  tokenHash: string;
-  userId: string;
-  role: 'student' | 'admin';
-  createdAt: string;
-  expiresAt: string;
-}
-
-export interface DataStoreSchema {
-  schemaVersion: number;
-  adminCredentialHash?: string; // One-time claimed admin password hash (overridden by ADMIN_PASSCODE env if set)
-  users: StoredUser[];
-  sessions: StoredSession[];
-  curriculum: Curriculum;
-  sources: SourceDocument[];
-  conflicts: SourceConflict[];
-  questions: Question[];
-  attempts: QuestionAttempt[];
-  practiceSessions: PracticeSession[];
-  bookmarks: Array<{ userId: string; questionId: string; createdAt: string }>;
-  examTemplates: ExamTemplate[];
-  examAttempts: ExamAttempt[];
-  learningEvents: LearningEvent[];
-  auditLogs: AdminAuditLog[];
-  settings: Record<string, { theme?: 'light' | 'dark'; fontScale?: number; highContrast?: boolean }>;
-}
-
-const DEFAULT_STORE_PATH = path.resolve(process.cwd(), process.env.DATA_STORE_PATH || 'data/store.json');
+import {
+  CURRENT_SCHEMA_VERSION,
+  createStorageAdapter,
+  type DataStoreSchema,
+  type StorageAdapter,
+  type StorageMode,
+  type StoredUser,
+} from './storage';
 
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -74,11 +39,17 @@ export function hashToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
-function createInitialStore(): DataStoreSchema {
+export function isDemoModeEnabled(): boolean {
+  if (process.env.ENABLE_DEMO_MODE === 'true') return true;
+  if (process.env.ENABLE_DEMO_MODE === 'false') return false;
+  return process.env.NODE_ENV !== 'production';
+}
+
+export function createInitialStore(): DataStoreSchema {
   const now = new Date().toISOString();
   const demoStudent: StoredUser = {
     id: 'demo-student-1',
-    displayName: 'طالب تجريبي (وضع مستقل)',
+    displayName: 'طالب تجريبي (وضع محلي)',
     role: 'student',
     isDemo: true,
     grade: 'الصف الثاني الثانوي',
@@ -96,7 +67,7 @@ function createInitialStore(): DataStoreSchema {
   };
 
   return {
-    schemaVersion: 1,
+    schemaVersion: CURRENT_SCHEMA_VERSION,
     users: [demoStudent, adminUser],
     sessions: [],
     curriculum: structuredClone(INITIAL_CURRICULUM),
@@ -105,6 +76,7 @@ function createInitialStore(): DataStoreSchema {
     questions: structuredClone(ALL_INITIAL_QUESTIONS),
     attempts: [],
     practiceSessions: [],
+    topicStudyStates: [],
     bookmarks: [],
     examTemplates: structuredClone(INITIAL_EXAM_TEMPLATES),
     examAttempts: [],
@@ -117,7 +89,8 @@ function createInitialStore(): DataStoreSchema {
         action: 'SOURCE_INITIAL_IMPORT',
         entityType: 'SourceDocument',
         entityId: 'src-user-supplementary',
-        summary: 'استيراد 18/18 صفحة من الملف التكميلي المرفق واستخراج 168 سؤالاً أصلياً حرفياً + 120 سؤالاً إضافياً مدققاً. كتاب الطالب (127 ص) وكتاب التقييمات (88 ص) بانتظار الرفع.',
+        summary:
+          'استيراد 18/18 صفحة من الملف التكميلي المرفق وبناء 31 موضوعاً تعليمياً واستخراج 168 سؤالاً أصلياً حرفياً + 120 سؤالاً إضافياً مدققاً. كتاب الطالب (127 ص) وكتاب التقييمات (88 ص) بانتظار الرفع.',
         createdAt: now,
       },
     ],
@@ -125,54 +98,148 @@ function createInitialStore(): DataStoreSchema {
   };
 }
 
-class PersistentStore {
-  private filePath: string;
+function toPublicUser(user: StoredUser): UserProfile {
+  const { passwordHash: _, ...publicUser } = user;
+  return publicUser;
+}
+
+export class PersistentStore {
+  private adapter: StorageAdapter;
   private data: DataStoreSchema;
+  private ready = false;
 
-  constructor(filePath: string = DEFAULT_STORE_PATH) {
-    this.filePath = filePath;
-    this.data = this.load();
+  constructor(adapter: StorageAdapter = createStorageAdapter()) {
+    this.adapter = adapter;
+    this.data = createInitialStore();
   }
 
-  private load(): DataStoreSchema {
-    try {
-      if (fs.existsSync(this.filePath)) {
-        const raw = fs.readFileSync(this.filePath, 'utf-8');
-        const parsed = JSON.parse(raw) as DataStoreSchema;
-        if (parsed && parsed.curriculum && Array.isArray(parsed.questions)) {
-          // Prune expired sessions on boot
-          const now = Date.now();
-          parsed.sessions = (parsed.sessions ?? []).filter((s) => new Date(s.expiresAt).getTime() > now);
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn('Could not load store.json, recreating initial seed:', err instanceof Error ? err.message : err);
-    }
-    const fresh = createInitialStore();
-    this.persist(fresh);
-    return fresh;
-  }
-
-  private persist(target: DataStoreSchema = this.data): void {
-    const dir = path.dirname(this.filePath);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-    const tmp = `${this.filePath}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(target, null, 2), 'utf-8');
-    fs.renameSync(tmp, this.filePath);
+  get storageMode(): StorageMode {
+    return this.adapter.mode;
   }
 
   get state(): DataStoreSchema {
     return this.data;
   }
 
-  save(): void {
-    this.persist(this.data);
+  async init(): Promise<void> {
+    if (this.ready) return;
+    const loaded = await this.adapter.load();
+    if (loaded) {
+      this.data = loaded;
+    } else {
+      this.data = createInitialStore();
+      await this.adapter.save(this.data);
+    }
+    this.ready = true;
   }
 
-  // Session management (server-verified tokens; client keeps in memory only)
+  save(): void {
+    // Persist asynchronously via the adapter's serialized write queue
+    this.adapter.save(this.data).catch((err) => {
+      console.error('Failed to persist store state:', err instanceof Error ? err.message : err);
+    });
+  }
+
+  async saveAsync(): Promise<void> {
+    await this.adapter.save(this.data);
+  }
+
+  // Real student account management
+  findUserByEmail(email: string): StoredUser | undefined {
+    const normalized = email.trim().toLowerCase();
+    return this.data.users.find((u) => u.email?.toLowerCase() === normalized);
+  }
+
+  createStudentUser(input: { displayName: string; email: string; password: string }): UserProfile {
+    const email = input.email.trim().toLowerCase();
+    const displayName = input.displayName.trim();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new Error('INVALID_EMAIL');
+    }
+    if (displayName.length < 2) {
+      throw new Error('INVALID_NAME');
+    }
+    if (input.password.length < 6) {
+      throw new Error('WEAK_PASSWORD');
+    }
+    if (this.findUserByEmail(email)) {
+      throw new Error('EMAIL_EXISTS');
+    }
+
+    const user: StoredUser = {
+      id: `stu-${crypto.randomUUID().slice(0, 12)}`,
+      email,
+      displayName,
+      role: 'student',
+      isDemo: false,
+      grade: 'الصف الثاني الثانوي',
+      semester: 'الفصل الدراسي الأول',
+      passwordHash: hashPassword(input.password),
+      createdAt: new Date().toISOString(),
+    };
+    this.data.users.push(user);
+    this.save();
+    return toPublicUser(user);
+  }
+
+  verifyStudentLogin(email: string, password: string): UserProfile | null {
+    const user = this.findUserByEmail(email);
+    if (!user || user.role !== 'student' || !user.passwordHash) return null;
+    if (!verifyPassword(password, user.passwordHash)) return null;
+    return toPublicUser(user);
+  }
+
+  // Topic study state (reading progress strictly separated from mastery)
+  getTopicStudyState(userId: string, topicId: string): TopicStudyStateRecord | undefined {
+    return this.data.topicStudyStates.find((s) => s.userId === userId && s.topicId === topicId);
+  }
+
+  markTopicStudying(userId: string, topicId: string, lessonId: string, unitId: string): TopicStudyStateRecord {
+    const now = new Date().toISOString();
+    let rec = this.data.topicStudyStates.find((s) => s.userId === userId && s.topicId === topicId);
+    if (!rec) {
+      rec = {
+        userId,
+        topicId,
+        lessonId,
+        unitId,
+        startedAt: now,
+        lastStudiedAt: now,
+        contentCompletedAt: null,
+      };
+      this.data.topicStudyStates.push(rec);
+    } else {
+      rec.lastStudiedAt = now;
+    }
+    this.save();
+    return rec;
+  }
+
+  markTopicContentCompleted(userId: string, topicId: string, lessonId: string, unitId: string): TopicStudyStateRecord {
+    const now = new Date().toISOString();
+    let rec = this.data.topicStudyStates.find((s) => s.userId === userId && s.topicId === topicId);
+    if (!rec) {
+      rec = {
+        userId,
+        topicId,
+        lessonId,
+        unitId,
+        startedAt: now,
+        lastStudiedAt: now,
+        contentCompletedAt: now,
+      };
+      this.data.topicStudyStates.push(rec);
+    } else {
+      rec.lastStudiedAt = now;
+      if (!rec.contentCompletedAt) {
+        rec.contentCompletedAt = now;
+      }
+    }
+    this.save();
+    return rec;
+  }
+
+  // Session management (server-verified tokens hashed with SHA-256)
   createSession(userId: string, role: 'student' | 'admin', ttlHours = 24): string {
     const rawToken = crypto.randomBytes(32).toString('hex');
     const now = Date.now();
@@ -183,9 +250,8 @@ class PersistentStore {
       createdAt: new Date(now).toISOString(),
       expiresAt: new Date(now + ttlHours * 3600 * 1000).toISOString(),
     });
-    // Keep session store tidy
-    if (this.data.sessions.length > 200) {
-      this.data.sessions = this.data.sessions.slice(-150);
+    if (this.data.sessions.length > 300) {
+      this.data.sessions = this.data.sessions.slice(-200);
     }
     this.save();
     return rawToken;
@@ -203,8 +269,7 @@ class PersistentStore {
     }
     const user = this.data.users.find((u) => u.id === session.userId);
     if (!user) return null;
-    const { passwordHash: _, ...publicUser } = user;
-    return publicUser;
+    return toPublicUser(user);
   }
 
   revokeSession(rawToken: string | undefined): void {
@@ -214,18 +279,26 @@ class PersistentStore {
     this.save();
   }
 
-  // Admin auth status (process.env.ADMIN_PASSCODE always overrides claimed hash)
+  // Admin auth status
   isAdminEnvConfigured(): boolean {
-    return Boolean(process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length >= 4);
+    return Boolean(process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length >= 6);
   }
 
   isAdminClaimed(): boolean {
     return this.isAdminEnvConfigured() || Boolean(this.data.adminCredentialHash);
   }
 
+  isAdminBootstrapAllowed(): boolean {
+    if (this.isAdminClaimed()) return false;
+    if (process.env.NODE_ENV === 'production') {
+      return process.env.ALLOW_ADMIN_BOOTSTRAP === 'true';
+    }
+    return true;
+  }
+
   verifyAdminPasscode(passcode: string): boolean {
     const envCode = process.env.ADMIN_PASSCODE?.trim();
-    if (envCode && envCode.length >= 4) {
+    if (envCode && envCode.length >= 6) {
       const a = Buffer.from(passcode);
       const b = Buffer.from(envCode);
       if (a.length !== b.length) return false;
@@ -238,7 +311,7 @@ class PersistentStore {
   }
 
   claimAdminPasscode(passcode: string): boolean {
-    if (this.isAdminClaimed()) return false;
+    if (!this.isAdminBootstrapAllowed()) return false;
     this.data.adminCredentialHash = hashPassword(passcode);
     this.logAudit({
       actorId: 'admin-1',

@@ -14,6 +14,9 @@ interface ExamsViewProps {
   curriculum: EnrichedCurriculum;
   onRefreshDashboard: () => void;
   onOpenLesson: (lessonId: string) => void;
+  onOpenTopic?: (topicId: string) => void;
+  initialAttempt?: { attempt: ExamAttempt; questions: PublicQuestion[] } | null;
+  onClearInitialAttempt?: () => void;
 }
 
 type AttemptSummary = {
@@ -29,7 +32,14 @@ type AttemptSummary = {
   objectiveScorePercent: number | null;
 };
 
-export function ExamsView({ curriculum, onRefreshDashboard, onOpenLesson }: ExamsViewProps) {
+export function ExamsView({
+  curriculum,
+  onRefreshDashboard,
+  onOpenLesson,
+  onOpenTopic,
+  initialAttempt,
+  onClearInitialAttempt,
+}: ExamsViewProps) {
   const [templates, setTemplates] = useState<ExamTemplate[]>([]);
   const [history, setHistory] = useState<AttemptSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -66,6 +76,16 @@ export function ExamsView({ curriculum, onRefreshDashboard, onOpenLesson }: Exam
   useEffect(() => {
     loadLobby();
   }, []);
+
+  useEffect(() => {
+    if (initialAttempt) {
+      setActiveAttempt(initialAttempt.attempt);
+      setActiveQuestions(initialAttempt.questions);
+      setCurrentIdx(0);
+      setReviewScreen(false);
+      onClearInitialAttempt?.();
+    }
+  }, [initialAttempt, onClearInitialAttempt]);
 
   // Server-authoritative countdown timer
   useEffect(() => {
@@ -241,23 +261,74 @@ export function ExamsView({ curriculum, onRefreshDashboard, onOpenLesson }: Exam
           </section>
         </div>
 
-        {/* Weak Lessons Next Step */}
-        {r.weakLessonIds.length > 0 && (
+        {/* Per-Topic Breakdown */}
+        {r.byTopic && r.byTopic.length > 0 && (
+          <section className="bg-white dark:bg-[#141e22] rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-3">
+            <h2 className="font-display font-bold text-lg text-slate-900 dark:text-white">
+              الأداء حسب الموضوع الدراسي
+            </h2>
+            <div className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
+              {r.byTopic.map((tp) => (
+                <div key={tp.topicId} className="py-2.5 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    {onOpenTopic ? (
+                      <button
+                        type="button"
+                        onClick={() => onOpenTopic(tp.topicId)}
+                        className="text-right font-medium text-slate-800 dark:text-slate-100 hover:text-[#134e5e] dark:hover:text-[#5eaec2]"
+                      >
+                        {tp.topicTitle}
+                      </button>
+                    ) : (
+                      <span className="font-medium text-slate-800 dark:text-slate-100">{tp.topicTitle}</span>
+                    )}
+                  </div>
+                  <span
+                    className={`font-mono tabular-nums shrink-0 font-semibold ${
+                      tp.percent >= 75
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-[#b5652b] dark:text-[#e59862]'
+                    }`}
+                  >
+                    {tp.correct}/{tp.total} ({tp.percent}%)
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Weak Topics / Lessons Next Step */}
+        {(r.weakTopicIds?.length > 0 || r.weakLessonIds.length > 0) && (
           <section className="rounded-xl bg-amber-50/80 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/60 p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="text-sm text-amber-950 dark:text-amber-100">
-              يُنصح بمراجعة الدروس التي شهدت أخطاءً أكثر في هذا الاختبار.
+              يُنصح بمراجعة شرح الموضوعات التي شهدت أخطاءً أكثر في هذا الاختبار.
             </div>
             <div className="flex flex-wrap gap-2">
-              {r.weakLessonIds.map((lId) => (
-                <button
-                  key={lId}
-                  type="button"
-                  onClick={() => onOpenLesson(lId)}
-                  className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200 hover:bg-amber-100/50"
-                >
-                  مراجعة درس ({lId})
-                </button>
-              ))}
+              {onOpenTopic && r.weakTopicIds?.length > 0
+                ? r.weakTopicIds.map((tId) => {
+                    const tp = r.byTopic?.find((x) => x.topicId === tId);
+                    return (
+                      <button
+                        key={tId}
+                        type="button"
+                        onClick={() => onOpenTopic(tId)}
+                        className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200 hover:bg-amber-100/50"
+                      >
+                        مراجعة: {tp?.topicTitle ?? tId}
+                      </button>
+                    );
+                  })
+                : r.weakLessonIds.map((lId) => (
+                    <button
+                      key={lId}
+                      type="button"
+                      onClick={() => onOpenLesson(lId)}
+                      className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200 hover:bg-amber-100/50"
+                    >
+                      مراجعة درس ({lId})
+                    </button>
+                  ))}
             </div>
           </section>
         )}

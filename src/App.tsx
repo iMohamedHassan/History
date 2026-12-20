@@ -3,11 +3,18 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useEffect, useState } from 'react';
-import type { DashboardSummary, PracticeSession, PublicQuestion } from '../shared/types';
+import { useCallback, useEffect, useState } from 'react';
+import type {
+  DashboardSummary,
+  ExamAttempt,
+  PracticeSession,
+  PublicQuestion,
+  UserProfile,
+} from '../shared/types';
 import { Layout, type AppRoute } from './components/Layout';
-import { api, type EnrichedCurriculum, type LessonDetailResponse } from './lib/api';
+import { api, type AuthConfigResponse, type EnrichedCurriculum } from './lib/api';
 import { AdminView } from './views/AdminView';
+import { AuthView } from './views/AuthView';
 import { BookmarksView } from './views/BookmarksView';
 import { CurriculumView } from './views/CurriculumView';
 import { DashboardView } from './views/DashboardView';
@@ -18,17 +25,31 @@ import { PracticeView } from './views/PracticeView';
 import { ProgressView } from './views/ProgressView';
 import { QuestionBankView } from './views/QuestionBankView';
 import { SettingsView } from './views/SettingsView';
+import { TopicStudyView } from './views/TopicStudyView';
+
+function checkIsAdminRoute(): boolean {
+  return window.location.pathname === '/admin' || window.location.hash.startsWith('#/admin');
+}
 
 export default function App() {
-  const [route, setRoute] = useState<AppRoute>('dashboard');
+  const [isAdminRoute, setIsAdminRoute] = useState<boolean>(checkIsAdminRoute);
+  const [authConfig, setAuthConfig] = useState<AuthConfigResponse | null>(null);
   const [bootLoading, setBootLoading] = useState(true);
-  const [bootError, setBootError] = useState<string | null>(null);
+  const [user, setUser] = useState<UserProfile | null>(null);
+
+  const [route, setRoute] = useState<AppRoute>('dashboard');
+  const [activeLessonId, setActiveLessonId] = useState<string>('u1-l1');
+  const [activeTopicId, setActiveTopicId] = useState<string>('u1-l1-t1');
 
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [curriculum, setCurriculum] = useState<EnrichedCurriculum | null>(null);
-  const [lessonDetail, setLessonDetail] = useState<LessonDetailResponse | null>(null);
   const [activePractice, setActivePractice] = useState<{
     session: PracticeSession;
+    sessionLabel?: string;
+    questions: PublicQuestion[];
+  } | null>(null);
+  const [initialExamAttempt, setInitialExamAttempt] = useState<{
+    attempt: ExamAttempt;
     questions: PublicQuestion[];
   } | null>(null);
 
@@ -37,7 +58,18 @@ export default function App() {
   const [fontScale, setFontScale] = useState(1);
   const [highContrast, setHighContrast] = useState(false);
 
-  // Sync dark theme & font scale on <html>
+  // Listen to URL changes for isolated /admin or #/admin route
+  useEffect(() => {
+    const syncRoute = () => setIsAdminRoute(checkIsAdminRoute());
+    window.addEventListener('hashchange', syncRoute);
+    window.addEventListener('popstate', syncRoute);
+    return () => {
+      window.removeEventListener('hashchange', syncRoute);
+      window.removeEventListener('popstate', syncRoute);
+    };
+  }, []);
+
+  // Sync dark theme & accessibility preferences on <html>
   useEffect(() => {
     const root = document.documentElement;
     if (theme === 'dark') root.classList.add('dark');
@@ -47,51 +79,76 @@ export default function App() {
     else root.classList.remove('contrast-125');
   }, [theme, fontScale, highContrast]);
 
-  const refreshCore = async () => {
-    const [dash, curr] = await Promise.all([api.getDashboard(), api.getCurriculum()]);
-    setSummary(dash);
-    setCurriculum(curr.curriculum);
-  };
-
+  // Boot: load public auth config only — NO automatic demo login
   useEffect(() => {
     let active = true;
-    const boot = async () => {
-      try {
-        await api.initDemoStudent();
-        const [dash, curr, st] = await Promise.all([
-          api.getDashboard(),
-          api.getCurriculum(),
-          api.getSettings(),
-        ]);
-        if (!active) return;
-        setSummary(dash);
-        setCurriculum(curr.curriculum);
-        setTheme(st.settings.theme);
-        setFontScale(st.settings.fontScale);
-        setHighContrast(st.settings.highContrast);
-      } catch (err) {
-        if (active) {
-          setBootError(err instanceof Error ? err.message : 'تعذر الاتصال بخادم المنصة.');
-        }
-      } finally {
+    api
+      .authConfig()
+      .then((cfg) => {
+        if (active) setAuthConfig(cfg);
+      })
+      .catch(() => undefined)
+      .finally(() => {
         if (active) setBootLoading(false);
-      }
-    };
-    boot();
+      });
     return () => {
       active = false;
     };
   }, []);
 
-  const handleOpenLesson = async (lessonId: string) => {
+  const refreshCore = useCallback(async () => {
+    const [dash, curr] = await Promise.all([api.getDashboard(), api.getCurriculum()]);
+    setSummary(dash);
+    setCurriculum(curr.curriculum);
+  }, []);
+
+  const handleAuthenticated = async (authedUser: UserProfile) => {
+    setUser(authedUser);
     try {
-      const detail = await api.getLesson(lessonId);
-      setLessonDetail(detail);
-      setRoute('lesson');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      const [dash, curr, st] = await Promise.all([
+        api.getDashboard(),
+        api.getCurriculum(),
+        api.getSettings(),
+      ]);
+      setSummary(dash);
+      setCurriculum(curr.curriculum);
+      setTheme(st.settings.theme);
+      setFontScale(st.settings.fontScale);
+      setHighContrast(st.settings.highContrast);
+      setRoute('dashboard');
     } catch {
-      setRoute('curriculum');
+      // Keep user signed in even if initial settings call fails
     }
+  };
+
+  const handleLogout = async () => {
+    await api.logoutStudent();
+    setUser(null);
+    setSummary(null);
+    setCurriculum(null);
+    setActivePractice(null);
+    setInitialExamAttempt(null);
+    setRoute('dashboard');
+  };
+
+  const handleToggleTheme = () => {
+    const nextTheme = theme === 'dark' ? 'light' : 'dark';
+    setTheme(nextTheme);
+    if (user) {
+      api.saveSettings({ theme: nextTheme, fontScale, highContrast }).catch(() => undefined);
+    }
+  };
+
+  const handleOpenLesson = (lessonId: string) => {
+    setActiveLessonId(lessonId);
+    setRoute('lesson');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleOpenTopic = (topicId: string) => {
+    setActiveTopicId(topicId);
+    setRoute('topic');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleStartPractice = async (opts: {
@@ -99,15 +156,42 @@ export default function App() {
     topicId?: string;
     mode?: 'lesson' | 'mistakes' | 'revision' | 'bookmarks' | 'topic';
     onlyUnanswered?: boolean;
+    sessionLabel?: string;
   }) => {
     try {
-      const res = await api.createPracticeSession(opts);
-      setActivePractice(res);
+      const res = await api.createPracticeSession({
+        lessonId: opts.lessonId,
+        topicId: opts.topicId,
+        mode: opts.mode,
+        onlyUnanswered: opts.onlyUnanswered,
+      });
+      setActivePractice({
+        session: res.session,
+        questions: res.questions,
+        sessionLabel: opts.sessionLabel,
+      });
       setRoute('practice');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch {
-      // Fallback safely to curriculum
-      setRoute('curriculum');
+      setRoute(opts.lessonId ? 'lesson' : 'curriculum');
+    }
+  };
+
+  const handleStartLessonExam = async (lessonId: string, title: string) => {
+    try {
+      const res = await api.startExam({
+        examType: 'lesson',
+        lessonIds: [lessonId],
+        questionCount: 12,
+        durationMinutes: 20,
+        title,
+        includeEssays: true,
+      });
+      setInitialExamAttempt(res);
+      setRoute('exams');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch {
+      setRoute('exams');
     }
   };
 
@@ -115,9 +199,10 @@ export default function App() {
     const now = new Date().toISOString();
     const syntheticSession: PracticeSession = {
       id: `single-${question.id}`,
-      userId: summary?.user.id ?? 'demo-student-1',
+      userId: user?.id ?? 'student',
       lessonId: question.lessonId,
       unitId: question.unitId,
+      topicId: question.topicId,
       mode: 'lesson',
       questionIds: [question.id],
       currentIndex: 0,
@@ -130,26 +215,23 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleContinueLearning = () => {
-    if (!summary) {
-      handleStartPractice({ lessonId: 'u1-l1', mode: 'lesson' });
-      return;
-    }
-    const rec = summary.recommendedNext;
-    if (rec.actionType === 'review_mistakes') {
-      handleStartPractice({ mode: 'mistakes' });
-    } else if (rec.targetId) {
-      handleStartPractice({ lessonId: rec.targetId, mode: 'lesson', onlyUnanswered: true });
-    } else {
-      handleStartPractice({ lessonId: 'u1-l1', mode: 'lesson' });
-    }
-  };
+  const handleClearInitialAttempt = useCallback(() => {
+    setInitialExamAttempt(null);
+  }, []);
 
-  const handleToggleTheme = () => {
-    const nextTheme = theme === 'dark' ? 'light' : 'dark';
-    setTheme(nextTheme);
-    api.saveSettings({ theme: nextTheme, fontScale, highContrast }).catch(() => undefined);
-  };
+  // Isolated Admin Console Route (/admin or #/admin) — completely outside student Layout
+  if (isAdminRoute) {
+    return (
+      <AdminView
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
+        onExitToApp={() => {
+          window.history.pushState({}, '', '/');
+          setIsAdminRoute(false);
+        }}
+      />
+    );
+  }
 
   if (bootLoading) {
     return (
@@ -159,22 +241,21 @@ export default function App() {
     );
   }
 
-  if (bootError || !summary || !curriculum) {
+  if (!user) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#f5f7f8] dark:bg-[#0d1417] p-6">
-        <div className="max-w-md w-full bg-white dark:bg-[#141e22] border border-red-200 dark:border-red-900 rounded-2xl p-6 text-center space-y-3">
-          <h1 className="font-display font-bold text-xl text-slate-900 dark:text-white">
-            تعذر تشغيل المنصة
-          </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-300">{bootError ?? 'حدث خطأ غير متوقع.'}</p>
-          <button
-            type="button"
-            onClick={() => window.location.reload()}
-            className="px-4 py-2 rounded-lg bg-[#134e5e] text-white text-sm font-semibold"
-          >
-            إعادة المحاولة
-          </button>
-        </div>
+      <AuthView
+        config={authConfig}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
+        onAuthenticated={handleAuthenticated}
+      />
+    );
+  }
+
+  if (!curriculum || !summary) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#f5f7f8] dark:bg-[#0d1417] text-slate-600 dark:text-slate-300 font-display">
+        جارٍ تجهيز المنهج الدراسي...
       </div>
     );
   }
@@ -189,43 +270,57 @@ export default function App() {
         }
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }}
-      onContinueLearning={handleContinueLearning}
+      user={user}
+      onLogout={handleLogout}
       theme={theme}
       onToggleTheme={handleToggleTheme}
       openMistakesCount={summary.mistakesOpenCount}
     >
       {route === 'dashboard' && (
         <DashboardView
-          summary={summary}
-          onRecommendedAction={handleContinueLearning}
           onOpenCurriculum={() => setRoute('curriculum')}
           onOpenLesson={handleOpenLesson}
-          onStartLessonPractice={(lessonId) => handleStartPractice({ lessonId, mode: 'lesson' })}
+          onOpenTopic={handleOpenTopic}
+          onStartTopicPractice={(lessonId, topicId, label) =>
+            handleStartPractice({ lessonId, topicId, mode: 'topic', sessionLabel: label })
+          }
           onOpenMistakes={() => setRoute('mistakes')}
           onOpenExams={() => setRoute('exams')}
-          onOpenAdminSources={() => setRoute('admin')}
+          onOpenProgress={() => setRoute('progress')}
         />
       )}
 
       {route === 'curriculum' && (
         <CurriculumView
-          curriculum={curriculum}
           onOpenLesson={handleOpenLesson}
-          onStartPractice={(lessonId) => handleStartPractice({ lessonId, mode: 'lesson' })}
+          onOpenQuestionBank={() => setRoute('bank')}
         />
       )}
 
-      {route === 'lesson' && lessonDetail && (
+      {route === 'lesson' && (
         <LessonHomeView
-          data={lessonDetail}
+          lessonId={activeLessonId}
           onBack={() => setRoute('curriculum')}
-          onStartPractice={(lessonId, opts) =>
-            handleStartPractice({
-              lessonId,
-              topicId: opts?.topicId,
-              onlyUnanswered: opts?.onlyUnanswered,
-              mode: opts?.topicId ? 'topic' : 'lesson',
-            })
+          onOpenLesson={handleOpenLesson}
+          onOpenTopic={handleOpenTopic}
+          onStartTopicPractice={(lessonId, topicId, label) =>
+            handleStartPractice({ lessonId, topicId, mode: 'topic', sessionLabel: label })
+          }
+          onStartLessonPractice={(lessonId, label) =>
+            handleStartPractice({ lessonId, mode: 'lesson', sessionLabel: label })
+          }
+          onStartLessonExam={handleStartLessonExam}
+        />
+      )}
+
+      {route === 'topic' && (
+        <TopicStudyView
+          topicId={activeTopicId}
+          onOpenCurriculum={() => setRoute('curriculum')}
+          onOpenLesson={handleOpenLesson}
+          onOpenTopic={handleOpenTopic}
+          onStartTopicPractice={(lessonId, topicId, label) =>
+            handleStartPractice({ lessonId, topicId, mode: 'topic', sessionLabel: label })
           }
         />
       )}
@@ -233,11 +328,21 @@ export default function App() {
       {route === 'practice' && activePractice && (
         <PracticeView
           session={activePractice.session}
+          sessionLabel={activePractice.sessionLabel}
           questions={activePractice.questions}
           aiAvailable={summary.aiAvailable}
           onExit={() => {
-            setRoute(activePractice.session.lessonId ? 'curriculum' : 'dashboard');
+            if (activePractice.session.topicId) {
+              setActiveTopicId(activePractice.session.topicId);
+              setRoute('topic');
+            } else if (activePractice.session.lessonId) {
+              setActiveLessonId(activePractice.session.lessonId);
+              setRoute('lesson');
+            } else {
+              setRoute('dashboard');
+            }
           }}
+          onBackToTopic={(topicId) => handleOpenTopic(topicId)}
           onRefreshDashboard={() => {
             refreshCore().catch(() => undefined);
           }}
@@ -245,7 +350,10 @@ export default function App() {
       )}
 
       {route === 'bank' && (
-        <QuestionBankView curriculum={curriculum} onPracticeQuestion={handlePracticeSingleQuestion} />
+        <QuestionBankView
+          curriculum={curriculum}
+          onPracticeQuestion={handlePracticeSingleQuestion}
+        />
       )}
 
       {route === 'exams' && (
@@ -253,6 +361,9 @@ export default function App() {
           curriculum={curriculum}
           onRefreshDashboard={() => refreshCore().catch(() => undefined)}
           onOpenLesson={handleOpenLesson}
+          onOpenTopic={handleOpenTopic}
+          initialAttempt={initialExamAttempt}
+          onClearInitialAttempt={handleClearInitialAttempt}
         />
       )}
 
@@ -267,14 +378,14 @@ export default function App() {
         <BookmarksView onPracticeQuestion={handlePracticeSingleQuestion} />
       )}
 
-      {route === 'progress' && <ProgressView />}
+      {route === 'progress' && <ProgressView onOpenTopic={handleOpenTopic} />}
 
       {route === 'settings' && (
         <SettingsView
           theme={theme}
           fontScale={fontScale}
           highContrast={highContrast}
-          madaMode={summary.madaIntegrationMode}
+          storageMode={summary.storageMode}
           aiAvailable={summary.aiAvailable}
           onUpdate={(next) => {
             setTheme(next.theme);
@@ -283,8 +394,6 @@ export default function App() {
           }}
         />
       )}
-
-      {route === 'admin' && <AdminView curriculum={curriculum} />}
     </Layout>
   );
 }

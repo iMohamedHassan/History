@@ -13,17 +13,21 @@ import {
 
 interface PracticeViewProps {
   session: PracticeSession;
+  sessionLabel?: string;
   questions: PublicQuestion[];
   aiAvailable: boolean;
   onExit: () => void;
+  onBackToTopic?: (topicId: string) => void;
   onRefreshDashboard: () => void;
 }
 
 export function PracticeView({
   session,
+  sessionLabel,
   questions: initialQuestions,
   aiAvailable,
   onExit,
+  onBackToTopic,
   onRefreshDashboard,
 }: PracticeViewProps) {
   const [questions, setQuestions] = useState<PublicQuestion[]>(initialQuestions);
@@ -136,7 +140,14 @@ export function PracticeView({
         hintUsed,
         timeSpentSeconds: spent,
         sessionId: session.id,
-        context: session.mode === 'mistakes' ? 'mistakes_retry' : session.mode === 'revision' ? 'revision' : 'practice',
+        context:
+          session.mode === 'mistakes'
+            ? 'mistakes_retry'
+            : session.mode === 'revision'
+              ? 'revision'
+              : session.mode === 'topic'
+                ? 'topic_practice'
+                : 'practice',
       });
       setFeedback(res);
       setAnsweredCount((c) => c + 1);
@@ -187,23 +198,43 @@ export function PracticeView({
   return (
     <div className="max-w-3xl mx-auto space-y-5">
       {/* Top Bar */}
-      <div className="flex items-center justify-between gap-4">
-        <button
-          type="button"
-          onClick={() => {
-            onRefreshDashboard();
-            onExit();
-          }}
-          className="inline-flex items-center gap-1.5 text-sm text-slate-600 dark:text-slate-300 hover:text-[#134e5e] dark:hover:text-[#7ac2d4]"
-        >
-          <ArrowRight className="w-4 h-4" />
-          <span>خروج من الجلسة</span>
-        </button>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-4">
+          <button
+            type="button"
+            onClick={() => {
+              onRefreshDashboard();
+              if (session.mode === 'topic' && session.topicId && onBackToTopic) {
+                onBackToTopic(session.topicId);
+              } else {
+                onExit();
+              }
+            }}
+            className="inline-flex items-center gap-1.5 text-sm text-slate-600 dark:text-slate-300 hover:text-[#134e5e] dark:hover:text-[#7ac2d4]"
+          >
+            <ArrowRight className="w-4 h-4" />
+            <span>
+              {session.mode === 'topic' && onBackToTopic ? 'عودة إلى شرح الموضوع' : 'خروج من الجلسة'}
+            </span>
+          </button>
+        </div>
 
         <span className="font-mono text-sm tabular-nums text-slate-600 dark:text-slate-300">
           سؤال {index + 1} من {questions.length}
         </span>
       </div>
+
+      {session.mode === 'topic' && (
+        <div className="text-xs text-slate-600 dark:text-slate-300 bg-[#f0f6f8] dark:bg-[#122026] border border-[#cfe0e5] dark:border-[#233d47] rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <span>
+            <strong className="text-[#134e5e] dark:text-[#6cb8cb]">تدريب خاص بالموضوع: </strong>
+            {sessionLabel || 'الموضوع الحالي'}
+          </span>
+          <span className="text-slate-500 dark:text-slate-400">
+            مرتب تعليمياً: من التذكر والفهم إلى التحليل والمقال
+          </span>
+        </div>
+      )}
 
       {/* Progress Line */}
       <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">

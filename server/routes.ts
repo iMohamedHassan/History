@@ -5,16 +5,17 @@ import type {
   ExamAttempt,
   ExamConfig,
   ExamResultQuestionReview,
-  LearningEvent,
+  LearningActivityEvent,
+  Lesson,
   MistakeItem,
   PracticeFeedbackResponse,
   PublicQuestion,
   Question,
   QuestionAttempt,
+  Topic,
   TopicMasteryRecord,
   UserProfile,
 } from '../shared/types';
-import { learningEventAdapter } from './adapters/mada';
 import {
   evaluateEssayWithAi,
   generateQuestionDraftForReview,
@@ -26,10 +27,11 @@ import {
   computeTopicMastery,
   evaluateEssayWithRubric,
   evaluateObjectiveAnswer,
+  orderQuestionsPedagogically,
   selectBalancedExamQuestions,
   shuffleArray,
 } from './domain/scoring';
-import { store } from './store';
+import { isDemoModeEnabled, store } from './store';
 
 interface AuthedRequest extends Request {
   user?: UserProfile;
@@ -85,10 +87,6 @@ function requireAdmin(req: AuthedRequest, res: Response, next: NextFunction) {
   next();
 }
 
-/**
- * Strip answer keys, explanations, misconception hints, and rubric keywords
- * before returning any question to the client.
- */
 function toPublicQuestion(
   q: Question,
   userId?: string,
@@ -148,25 +146,38 @@ function getAllLessonsFlat() {
   );
 }
 
+function getAllTopicsFlat() {
+  return store.state.curriculum.units.flatMap((u) =>
+    u.lessons.flatMap((l) => l.topics.map((t) => ({ unit: u, lesson: l, topic: t })))
+  );
+}
+
+function validateCurriculumLink(unitId: string, lessonId: string, topicId: string): string | null {
+  const unit = store.state.curriculum.units.find((u) => u.id === unitId);
+  if (!unit) return 'الوحدة المحددة غير موجودة.';
+  const lesson = unit.lessons.find((l) => l.id === lessonId);
+  if (!lesson) return 'الدرس المحدد لا ينتمي إلى هذه الوحدة.';
+  const topic = lesson.topics.find((t) => t.id === topicId);
+  if (!topic) return 'الموضوع المحدد لا ينتمي إلى هذا الدرس.';
+  return null;
+}
+
 function getQuestionMap(): Map<string, Question> {
   return new Map(store.state.questions.map((q) => [q.id, q]));
 }
 
-async function emitLearningEvent(
+function emitLearningEvent(
   userId: string,
-  eventType: LearningEvent['eventType'],
+  eventType: LearningActivityEvent['eventType'],
   payload: Record<string, unknown>
 ) {
-  const event: LearningEvent = {
+  const event: LearningActivityEvent = {
     id: `evt-${crypto.randomUUID().slice(0, 8)}`,
     userId,
     eventType,
     payload,
-    forwardedToMada: false,
     createdAt: new Date().toISOString(),
   };
-  const result = await learningEventAdapter.emit(event);
-  event.forwardedToMada = result.forwarded;
   store.state.learningEvents.unshift(event);
   if (store.state.learningEvents.length > 1000) {
     store.state.learningEvents = store.state.learningEvents.slice(0, 1000);
@@ -177,33 +188,90 @@ export function buildApiRouter(): Router {
   const router = Router();
 
   // =========================================================
-  // Health & Adapter Info (no secrets exposed)
+  // Health & Config (no secrets exposed)
   // =========================================================
   router.get('/health', (_req, res) => {
     res.json({
       ok: true,
-      module: 'mada-history-question-first',
+      module: 'national-history-learning-platform',
       aiAvailable: isAiAvailable(),
-      madaIntegrationMode: learningEventAdapter.mode,
+      storageMode: store.storageMode,
+      demoEnabled: isDemoModeEnabled(),
       adminClaimed: store.isAdminClaimed(),
       adminEnvConfigured: store.isAdminEnvConfigured(),
+      adminBootstrapAllowed: store.isAdminBootstrapAllowed(),
     });
   });
 
   // =========================================================
-  // Auth Endpoints (server-verified Bearer tokens in memory)
+  // Auth Endpoints (Real Student Accounts + Hardened Admin)
   // =========================================================
+  router.get('/auth/config', (_req, res) => {
+    res.json({
+      demoEnabled: isDemoModeEnabled(),
+      adminClaimed: store.isAdminClaimed(),
+      adminEnvConfigured: store.isAdminEnvConfigured(),
+      adminBootstrapAllowed: store.isAdminBootstrapAllowed(),
+      storageMode: store.storageMode,
+    });
+  });
+
   router.get('/auth/admin-status', (_req, res) => {
     res.json({
       claimed: store.isAdminClaimed(),
       envConfigured: store.isAdminEnvConfigured(),
+      bootstrapAllowed: store.isAdminBootstrapAllowed(),
+      storageMode: store.storageMode,
     });
   });
 
-  router.post('/auth/demo-student', rateLimit(30, 60_000), (_req, res) => {
+  router.post('/auth/register', rateLimit(15, 60_000), (req, res) => {
+    const displayName = typeof req.body?.displayName === 'string' ? req.body.displayName : '';
+    const email = typeof req.body?.email === 'string' ? req.body.email : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    try {
+      const user = store.createStudentUser({ displayName, email, password });
+      const token = store.createSession(user.id, 'student', 72);
+      res.status(201).json({ token, user });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : '';
+      if (code === 'INVALID_EMAIL') {
+        return res.status(400).json({ error: 'أدخل بريداً إلكترونياً صحيحاً.' });
+      }
+      if (code === 'INVALID_NAME') {
+        return res.status(400).json({ error: 'يجب أن يتكون الاسم من حرفين على الأقل.' });
+      }
+      if (code === 'WEAK_PASSWORD') {
+        return res.status(400).json({ error: 'يجب أن تتكون كلمة المرور من 6 أحرف على الأقل.' });
+      }
+      if (code === 'EMAIL_EXISTS') {
+        return res.status(409).json({ error: 'هذا البريد الإلكتروني مسجل بالفعل. سجّل الدخول بدلاً من ذلك.' });
+      }
+      return res.status(500).json({ error: 'تعذر إنشاء الحساب حالياً.' });
+    }
+  });
+
+  router.post('/auth/login', rateLimit(20, 60_000), (req, res) => {
+    const email = typeof req.body?.email === 'string' ? req.body.email : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!email.trim() || !password) {
+      return res.status(400).json({ error: 'أدخل البريد الإلكتروني وكلمة المرور.' });
+    }
+    const user = store.verifyStudentLogin(email, password);
+    if (!user) {
+      return res.status(401).json({ error: 'البريد الإلكتروني أو كلمة المرور غير صحيحة.' });
+    }
+    const token = store.createSession(user.id, 'student', 72);
+    res.json({ token, user });
+  });
+
+  router.post('/auth/demo-student', rateLimit(20, 60_000), (_req, res) => {
+    if (!isDemoModeEnabled()) {
+      return res.status(403).json({ error: 'وضع التجربة معطّل في هذه البيئة. يرجى إنشاء حساب أو تسجيل الدخول.' });
+    }
     const demo = store.state.users.find((u) => u.id === 'demo-student-1');
     if (!demo) {
-      return res.status(500).json({ error: 'تعذر تهيئة حساب الطالب التجريبي.' });
+      return res.status(500).json({ error: 'تعذر تهيئة حساب التجربة.' });
     }
     const token = store.createSession(demo.id, 'student', 48);
     const { passwordHash: _, ...profile } = demo;
@@ -211,12 +279,16 @@ export function buildApiRouter(): Router {
   });
 
   router.post('/auth/admin/claim', rateLimit(10, 60_000), (req, res) => {
+    if (!store.isAdminBootstrapAllowed()) {
+      return res.status(403).json({
+        error: store.isAdminClaimed()
+          ? 'تم إعداد كلمة مرور الإدارة مسبقاً.'
+          : 'الإعداد الأولي المباشر غير مسموح في بيئة الإنتاج. اضبط متغير البيئة ADMIN_PASSCODE.',
+      });
+    }
     const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode.trim() : '';
     if (passcode.length < 6) {
       return res.status(400).json({ error: 'يجب أن تتكون كلمة مرور الإدارة من 6 أحرف على الأقل.' });
-    }
-    if (store.isAdminClaimed()) {
-      return res.status(409).json({ error: 'تم إعداد كلمة مرور الإدارة مسبقاً.' });
     }
     store.claimAdminPasscode(passcode);
     const token = store.createSession('admin-1', 'admin', 12);
@@ -231,7 +303,7 @@ export function buildApiRouter(): Router {
       return res.status(400).json({ error: 'أدخل كلمة مرور الإدارة.' });
     }
     if (!store.isAdminClaimed()) {
-      return res.status(409).json({ error: 'لم يتم تعيين كلمة مرور الإدارة بعد. استخدم نموذج الإعداد الأولي.' });
+      return res.status(409).json({ error: 'لم يتم تعيين كلمة مرور الإدارة بعد.' });
     }
     if (!store.verifyAdminPasscode(passcode)) {
       return res.status(401).json({ error: 'كلمة مرور الإدارة غير صحيحة.' });
@@ -253,7 +325,7 @@ export function buildApiRouter(): Router {
   });
 
   // =========================================================
-  // Curriculum & Dashboard (student-scoped, zero fake stats)
+  // Dashboard, Curriculum, Lesson & Topic Study Endpoints
   // =========================================================
   router.get('/dashboard', requireAuth, (req: AuthedRequest, res) => {
     const userId = req.user!.id;
@@ -268,41 +340,80 @@ export function buildApiRouter(): Router {
         ? Math.round((objectiveCorrect.length / objectiveAttempts.length) * 100)
         : 0;
 
-    // Topic mastery computation
     const topicMasteries = new Map<string, TopicMasteryRecord>();
     const allLessons = getAllLessonsFlat();
+    let totalTopicsCount = 0;
+    let studiedTopicsCount = 0;
+    let contentCompletedTopicsCount = 0;
+    let masteredTopicsCount = 0;
+
     for (const { unit, lesson } of allLessons) {
+      if (!lesson.published) continue;
       for (const topic of lesson.topics) {
-        const m = computeTopicMastery(topic.id, lesson.id, unit.id, userAttempts, qMap);
+        if (topic.published === false) continue;
+        totalTopicsCount++;
+        const studyState = store.getTopicStudyState(userId, topic.id);
+        const m = computeTopicMastery(topic.id, lesson.id, unit.id, userAttempts, qMap, Date.now(), studyState);
         topicMasteries.set(topic.id, m);
+        if (m.learningState !== 'not_started') studiedTopicsCount++;
+        if (m.contentCompleted) contentCompletedTopicsCount++;
+        if (m.learningState === 'mastered') masteredTopicsCount++;
       }
     }
 
     let masteredLessonsCount = 0;
     const lessonsInProgress: DashboardSummary['lessonsInProgress'] = [];
     for (const { unit, lesson } of allLessons) {
+      if (!lesson.published) continue;
+      const activeTopics = lesson.topics.filter((t) => t.published !== false);
       const lessonQs = publishedQuestions.filter((q) => q.lessonId === lesson.id);
       const answeredInLesson = lessonQs.filter((q) => uniqueAnswered.has(q.id)).length;
       const lessonObj = objectiveAttempts.filter((a) => a.lessonId === lesson.id);
       const lessonCorrect = lessonObj.filter((a) => a.isCorrect === true).length;
       const accuracy = lessonObj.length > 0 ? Math.round((lessonCorrect / lessonObj.length) * 100) : 0;
-      const topicMs = lesson.topics.map((t) => topicMasteries.get(t.id)).filter(Boolean) as TopicMasteryRecord[];
+      const topicMs = activeTopics.map((t) => topicMasteries.get(t.id)).filter(Boolean) as TopicMasteryRecord[];
+      const topicsCompleted = topicMs.filter((m) => m.contentCompleted || m.learningState === 'mastered').length;
       const allMastered = topicMs.length > 0 && topicMs.every((m) => m.masteryLevel === 'mastered');
       if (allMastered) masteredLessonsCount++;
-      if (answeredInLesson > 0) {
+      const hasAnyActivity = answeredInLesson > 0 || topicMs.some((m) => m.learningState !== 'not_started');
+      if (hasAnyActivity) {
         lessonsInProgress.push({
           lessonId: lesson.id,
           unitId: unit.id,
           title: lesson.title,
           answered: answeredInLesson,
           total: lessonQs.length,
+          topicsCompleted,
+          topicsTotal: activeTopics.length,
           accuracyPercent: accuracy,
-          masteryState: allMastered ? 'mastered' : accuracy >= 75 ? 'practicing' : 'needs_revision',
+          masteryState: allMastered ? 'mastered' : topicsCompleted > 0 || answeredInLesson > 0 ? 'studying' : 'not_started',
         });
       }
     }
 
-    // Open mistakes (not yet proven mastered with 2 independent correct attempts after wrong)
+    // Last studied topic (real user study state only)
+    const userStudyStates = store.state.topicStudyStates
+      .filter((s) => s.userId === userId)
+      .sort((a, b) => new Date(b.lastStudiedAt).getTime() - new Date(a.lastStudiedAt).getTime());
+
+    let lastStudied: DashboardSummary['lastStudied'] = null;
+    if (userStudyStates.length > 0) {
+      const latest = userStudyStates[0];
+      const found = getAllTopicsFlat().find((x) => x.topic.id === latest.topicId);
+      if (found) {
+        lastStudied = {
+          lessonId: found.lesson.id,
+          lessonTitle: found.lesson.title,
+          topicId: found.topic.id,
+          topicTitle: found.topic.title,
+          unitOrder: found.unit.order,
+          lessonOrder: found.lesson.order,
+          lastStudiedAt: latest.lastStudiedAt,
+          contentCompleted: Boolean(latest.contentCompletedAt),
+        };
+      }
+    }
+
     const mistakesOpenCount = buildMistakesList(userId).filter((m) => !m.cleared).length;
     const bookmarksCount = store.state.bookmarks.filter((b) => b.userId === userId).length;
     const nowMs = Date.now();
@@ -315,8 +426,10 @@ export function buildApiRouter(): Router {
       const unitAnswered = unitQs.filter((q) => uniqueAnswered.has(q.id)).length;
       const unitObj = objectiveAttempts.filter((a) => a.unitId === u.id);
       const unitCorrect = unitObj.filter((a) => a.isCorrect === true).length;
+      const unitTopics = u.lessons.flatMap((l) => l.topics.filter((t) => t.published !== false));
+      const unitTopicMs = unitTopics.map((t) => topicMasteries.get(t.id)).filter(Boolean) as TopicMasteryRecord[];
       const completedLessons = u.lessons.filter((l) => {
-        const ms = l.topics.map((t) => topicMasteries.get(t.id)).filter(Boolean) as TopicMasteryRecord[];
+        const ms = l.topics.filter((t) => t.published !== false).map((t) => topicMasteries.get(t.id)).filter(Boolean) as TopicMasteryRecord[];
         return ms.length > 0 && ms.every((m) => m.masteryLevel === 'mastered');
       }).length;
       return {
@@ -325,6 +438,9 @@ export function buildApiRouter(): Router {
         title: u.title,
         totalLessons: u.lessons.length,
         completedLessons,
+        totalTopics: unitTopics.length,
+        contentCompletedTopics: unitTopicMs.filter((m) => m.contentCompleted).length,
+        masteredTopics: unitTopicMs.filter((m) => m.learningState === 'mastered').length,
         totalQuestions: unitQs.length,
         answeredQuestions: unitAnswered,
         accuracyPercent: unitObj.length > 0 ? Math.round((unitCorrect / unitObj.length) * 100) : 0,
@@ -348,29 +464,69 @@ export function buildApiRouter(): Router {
         };
       });
 
-    // Recommended next action
+    // Structured recommended next step
     let recommendedNext: DashboardSummary['recommendedNext'];
-    if (mistakesOpenCount >= 2) {
+    if (lastStudied && !lastStudied.contentCompleted) {
+      recommendedNext = {
+        actionType: 'continue_topic',
+        title: `متابعة دراسة: ${lastStudied.topicTitle}`,
+        description: `ضمن الدرس: ${lastStudied.lessonTitle}`,
+        lessonId: lastStudied.lessonId,
+        topicId: lastStudied.topicId,
+      };
+    } else if (lastStudied && lastStudied.contentCompleted) {
+      const m = topicMasteries.get(lastStudied.topicId);
+      if (m && m.attemptsCount === 0) {
+        recommendedNext = {
+          actionType: 'practice_topic',
+          title: `تطبيق أسئلة الموضوع: ${lastStudied.topicTitle}`,
+          description: 'أتممت قراءة الشرح — حان وقت التدريب المتدرج لترسيخ الفهم.',
+          lessonId: lastStudied.lessonId,
+          topicId: lastStudied.topicId,
+        };
+      } else {
+        const nextUnstudied = getAllTopicsFlat().find((x) => {
+          const tm = topicMasteries.get(x.topic.id);
+          return x.topic.published !== false && (!tm || tm.learningState === 'not_started');
+        });
+        if (mistakesOpenCount >= 3) {
+          recommendedNext = {
+            actionType: 'review_mistakes',
+            title: 'مراجعة دفتر الأخطاء',
+            description: `لديك ${mistakesOpenCount} أسئلة تحتاج إلى إعادة محاولة وإثبات إتقان.`,
+          };
+        } else if (nextUnstudied) {
+          recommendedNext = {
+            actionType: 'continue_topic',
+            title: `انتقل إلى الموضوع التالي: ${nextUnstudied.topic.title}`,
+            description: `الوحدة ${nextUnstudied.unit.order} — ${nextUnstudied.lesson.title}`,
+            lessonId: nextUnstudied.lesson.id,
+            topicId: nextUnstudied.topic.id,
+          };
+        } else {
+          recommendedNext = {
+            actionType: 'lesson_assessment',
+            title: 'اختبار شامل للدرس',
+            description: 'تحقق من إتقانك لجميع موضوعات الدرس.',
+            lessonId: lastStudied.lessonId,
+          };
+        }
+      }
+    } else if (mistakesOpenCount >= 2) {
       recommendedNext = {
         actionType: 'review_mistakes',
         title: 'مراجعة دفتر الأخطاء',
         description: `لديك ${mistakesOpenCount} أسئلة تحتاج إلى إثبات إتقان عبر محاولات مستقلة.`,
       };
-    } else if (lessonsInProgress.length > 0) {
-      const nextL = lessonsInProgress.find((l) => l.answered < l.total) ?? lessonsInProgress[0];
-      recommendedNext = {
-        actionType: 'continue_lesson',
-        title: `متابعة: ${nextL.title}`,
-        description: `أجبت عن ${nextL.answered} من ${nextL.total} سؤالاً بدقة ${nextL.accuracyPercent}%.`,
-        targetId: nextL.lessonId,
-      };
     } else {
-      const firstLesson = allLessons[0].lesson;
+      const firstLesson = allLessons[0]?.lesson;
+      const firstTopic = firstLesson?.topics[0];
       recommendedNext = {
         actionType: 'start_lesson',
-        title: `ابدأ بالدرس الأول: ${firstLesson.title}`,
-        description: 'تعلّم بالإجابة المباشرة عن الأسئلة مع التفسير الفوري وربط كل سؤال بمصدره.',
-        targetId: firstLesson.id,
+        title: firstTopic ? `ابدأ بالدرس الأول: ${firstTopic.title}` : 'ابدأ دراسة المنهج',
+        description: 'ادرس شرح الموضوع بوضوح، ثم تدرّب على أسئلته المتدرجة.',
+        lessonId: firstLesson?.id,
+        topicId: firstTopic?.id,
       };
     }
 
@@ -380,18 +536,26 @@ export function buildApiRouter(): Router {
         .slice(-4)
         .reverse()
         .map((s) => {
+          const topicTitle = s.topicId
+            ? getAllTopicsFlat().find((x) => x.topic.id === s.topicId)?.topic.title
+            : undefined;
           const lessonTitle = s.lessonId
-            ? allLessons.find((x) => x.lesson.id === s.lessonId)?.lesson.title ?? 'جلسة تدريب'
-            : s.mode === 'mistakes'
-              ? 'مراجعة دفتر الأخطاء'
-              : 'جلسة مراجعة ذكية';
+            ? allLessons.find((x) => x.lesson.id === s.lessonId)?.lesson.title
+            : undefined;
+          const label = topicTitle
+            ? `تدريب: ${topicTitle}`
+            : lessonTitle
+              ? `تدريب درس: ${lessonTitle}`
+              : s.mode === 'mistakes'
+                ? 'مراجعة دفتر الأخطاء'
+                : 'جلسة مراجعة';
           return {
             id: s.id,
-            label: lessonTitle,
+            label,
             date: s.updatedAt,
             answeredCount: s.answeredIds.length,
             totalCount: s.questionIds.length,
-            kind: 'practice' as const,
+            kind: s.mode === 'topic' ? ('topic' as const) : ('practice' as const),
           };
         }),
       ...store.state.examAttempts
@@ -406,30 +570,39 @@ export function buildApiRouter(): Router {
           totalCount: e.questionIds.length,
           kind: 'exam' as const,
         })),
-    ].slice(0, 6);
+    ]
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+      .slice(0, 6);
 
     const summary: DashboardSummary = {
       user: req.user!,
       curriculumTitle: store.state.curriculum.title,
       totalQuestions: publishedQuestions.length,
       totalOriginalQuestions: publishedQuestions.filter((q) => q.isOriginalUserPdf).length,
-      totalAdditionalQuestions: publishedQuestions.filter((q) => q.sourceClassification === 'derived_supplementary' || q.sourceClassification === 'ai_generated').length,
+      totalAdditionalQuestions: publishedQuestions.filter(
+        (q) => q.sourceClassification === 'derived_supplementary' || q.sourceClassification === 'ai_generated'
+      ).length,
       totalAssessmentQuestions: publishedQuestions.filter((q) => q.sourceClassification === 'moe_assessment_book').length,
+      totalTopicsCount,
+      studiedTopicsCount,
+      contentCompletedTopicsCount,
+      masteredTopicsCount,
       answeredUniqueCount: uniqueAnswered.size,
       totalAttemptsCount: userAttempts.length,
       overallAccuracyPercent,
       masteredLessonsCount,
-      totalLessonsCount: allLessons.length,
+      totalLessonsCount: allLessons.filter((x) => x.lesson.published).length,
       mistakesOpenCount,
       bookmarksCount,
       dueRevisionCount,
+      lastStudied,
       units: unitsSummary,
       lessonsInProgress: lessonsInProgress.slice(0, 4),
       weakTopics,
       recommendedNext,
       recentSessions,
       aiAvailable: isAiAvailable(),
-      madaIntegrationMode: learningEventAdapter.mode,
+      storageMode: store.storageMode,
     };
     res.json(summary);
   });
@@ -443,28 +616,51 @@ export function buildApiRouter(): Router {
 
     const units = store.state.curriculum.units.map((u) => ({
       ...u,
-      lessons: u.lessons.map((l) => {
-        const lQs = publishedQuestions.filter((q) => q.lessonId === l.id);
-        const lObj = userAttempts.filter((a) => a.lessonId === l.id && a.isCorrect !== null);
-        const lCorrect = lObj.filter((a) => a.isCorrect === true).length;
-        const topicMs = l.topics.map((t) => computeTopicMastery(t.id, l.id, u.id, userAttempts, qMap));
-        const masteredTopics = topicMs.filter((m) => m.masteryLevel === 'mastered').length;
-        return {
-          ...l,
-          questionCount: lQs.length,
-          originalQuestionCount: lQs.filter((q) => q.isOriginalUserPdf).length,
-          answeredCount: lQs.filter((q) => uniqueAnswered.has(q.id)).length,
-          accuracyPercent: lObj.length > 0 ? Math.round((lCorrect / lObj.length) * 100) : 0,
-          masteredTopicsCount: masteredTopics,
-          totalTopicsCount: l.topics.length,
-          completionState:
-            masteredTopics === l.topics.length && l.topics.length > 0
-              ? 'mastered'
-              : lQs.some((q) => uniqueAnswered.has(q.id))
-                ? 'in_progress'
-                : 'not_started',
-        };
-      }),
+      lessons: u.lessons
+        .filter((l) => l.published)
+        .map((l) => {
+          const activeTopics = l.topics.filter((t) => t.published !== false);
+          const lQs = publishedQuestions.filter((q) => q.lessonId === l.id);
+          const lObj = userAttempts.filter((a) => a.lessonId === l.id && a.isCorrect !== null);
+          const lCorrect = lObj.filter((a) => a.isCorrect === true).length;
+          const topicMs = activeTopics.map((t) =>
+            computeTopicMastery(t.id, l.id, u.id, userAttempts, qMap, Date.now(), store.getTopicStudyState(userId, t.id))
+          );
+          const studiedTopics = topicMs.filter((m) => m.learningState !== 'not_started').length;
+          const contentCompletedTopics = topicMs.filter((m) => m.contentCompleted).length;
+          const masteredTopics = topicMs.filter((m) => m.masteryLevel === 'mastered').length;
+          return {
+            ...l,
+            topics: activeTopics.map((t, idx) => ({
+              id: t.id,
+              lessonId: t.lessonId,
+              order: t.order ?? idx + 1,
+              title: t.title,
+              estimatedMinutes: t.estimatedMinutes ?? 5,
+              learningOutcome: t.learningOutcome,
+              sourcePageRef: t.sourcePageRef,
+              learningState: topicMs[idx].learningState,
+              contentCompleted: topicMs[idx].contentCompleted,
+              questionCount: lQs.filter((q) => q.topicId === t.id).length,
+            })),
+            estimatedMinutes:
+              l.estimatedMinutes ?? activeTopics.reduce((sum, t) => sum + (t.estimatedMinutes ?? 5), 0),
+            questionCount: lQs.length,
+            originalQuestionCount: lQs.filter((q) => q.isOriginalUserPdf).length,
+            answeredCount: lQs.filter((q) => uniqueAnswered.has(q.id)).length,
+            accuracyPercent: lObj.length > 0 ? Math.round((lCorrect / lObj.length) * 100) : 0,
+            studiedTopicsCount: studiedTopics,
+            contentCompletedTopicsCount: contentCompletedTopics,
+            masteredTopicsCount: masteredTopics,
+            totalTopicsCount: activeTopics.length,
+            completionState:
+              masteredTopics === activeTopics.length && activeTopics.length > 0
+                ? 'mastered'
+                : studiedTopics > 0 || lQs.some((q) => uniqueAnswered.has(q.id))
+                  ? 'in_progress'
+                  : 'not_started',
+          };
+        }),
     }));
 
     res.json({
@@ -477,11 +673,18 @@ export function buildApiRouter(): Router {
 
   router.get('/lessons/:lessonId', requireAuth, (req: AuthedRequest, res) => {
     const userId = req.user!.id;
-    const found = getAllLessonsFlat().find((x) => x.lesson.id === req.params.lessonId);
-    if (!found) {
+    const allLessons = getAllLessonsFlat();
+    const idx = allLessons.findIndex((x) => x.lesson.id === req.params.lessonId);
+    if (idx < 0) {
       return res.status(404).json({ error: 'الدرس غير موجود.' });
     }
-    const { unit, lesson } = found;
+    const { unit, lesson } = allLessons[idx];
+    const prevLesson = idx > 0 ? { id: allLessons[idx - 1].lesson.id, title: allLessons[idx - 1].lesson.title } : null;
+    const nextLesson =
+      idx < allLessons.length - 1
+        ? { id: allLessons[idx + 1].lesson.id, title: allLessons[idx + 1].lesson.title }
+        : null;
+
     const qMap = getQuestionMap();
     const userAttempts = store.state.attempts.filter((a) => a.userId === userId && a.lessonId === lesson.id);
     const lQs = store.state.questions.filter((q) => q.lessonId === lesson.id && q.publicationStatus === 'published');
@@ -494,28 +697,147 @@ export function buildApiRouter(): Router {
       countsByType[q.type] = (countsByType[q.type] ?? 0) + 1;
     }
 
-    const topicProgress = lesson.topics.map((t) => ({
-      ...t,
-      questionCount: lQs.filter((q) => q.topicId === t.id).length,
-      mastery: computeTopicMastery(t.id, lesson.id, unit.id, userAttempts, qMap),
-    }));
+    const activeTopics = lesson.topics.filter((t) => t.published !== false);
+    const topicProgress = activeTopics.map((t, i) => {
+      const studyState = store.getTopicStudyState(userId, t.id);
+      const mastery = computeTopicMastery(t.id, lesson.id, unit.id, userAttempts, qMap, Date.now(), studyState);
+      return {
+        ...t,
+        order: t.order ?? i + 1,
+        estimatedMinutes: t.estimatedMinutes ?? 5,
+        questionCount: lQs.filter((q) => q.topicId === t.id).length,
+        mastery,
+      };
+    });
+
+    const lessonExams = store.state.examAttempts
+      .filter(
+        (e) =>
+          e.userId === userId &&
+          e.examType === 'lesson' &&
+          e.config.lessonIds?.includes(lesson.id) &&
+          e.status === 'submitted'
+      )
+      .sort((a, b) => new Date(b.submittedAt || b.startedAt).getTime() - new Date(a.submittedAt || a.startedAt).getTime())
+      .map((e) => ({
+        id: e.id,
+        submittedAt: e.submittedAt || e.startedAt,
+        objectiveScorePercent: e.result?.objectiveScorePercent ?? 0,
+        questionCount: e.questionIds.length,
+      }));
 
     res.json({
       unit: { id: unit.id, order: unit.order, title: unit.title },
       lesson: {
         ...lesson,
+        estimatedMinutes:
+          lesson.estimatedMinutes ?? activeTopics.reduce((sum, t) => sum + (t.estimatedMinutes ?? 5), 0),
         topics: topicProgress,
       },
+      prevLesson,
+      nextLesson,
+      lessonExams,
       stats: {
         totalQuestions: lQs.length,
         originalQuestions: lQs.filter((q) => q.isOriginalUserPdf).length,
         additionalQuestions: lQs.filter((q) => !q.isOriginalUserPdf).length,
         answeredUnique: lQs.filter((q) => uniqueAnswered.has(q.id)).length,
+        contentCompletedTopics: topicProgress.filter((t) => t.mastery.contentCompleted).length,
+        masteredTopics: topicProgress.filter((t) => t.mastery.learningState === 'mastered').length,
+        totalTopics: topicProgress.length,
         accuracyPercent: obj.length > 0 ? Math.round((correct / obj.length) * 100) : 0,
         countsByType,
       },
       questionsPreview: lQs.map((q) => toPublicQuestion(q, userId, true)),
     });
+  });
+
+  // Dedicated Topic Study page data + reading progress tracking
+  router.get('/topics/:topicId', requireAuth, (req: AuthedRequest, res) => {
+    const userId = req.user!.id;
+    const allTopics = getAllTopicsFlat().filter((x) => x.topic.published !== false);
+    const idx = allTopics.findIndex((x) => x.topic.id === req.params.topicId);
+    if (idx < 0) {
+      return res.status(404).json({ error: 'الموضوع غير موجود.' });
+    }
+    const { unit, lesson, topic } = allTopics[idx];
+    const lessonTopics = lesson.topics.filter((t) => t.published !== false);
+    const topicIndexInLesson = lessonTopics.findIndex((t) => t.id === topic.id);
+
+    const prevItem = idx > 0 ? allTopics[idx - 1] : null;
+    const nextItem = idx < allTopics.length - 1 ? allTopics[idx + 1] : null;
+
+    const userAttempts = store.state.attempts.filter((a) => a.userId === userId && a.topicId === topic.id);
+    const studyState = store.getTopicStudyState(userId, topic.id);
+    const qMap = getQuestionMap();
+    const mastery = computeTopicMastery(topic.id, lesson.id, unit.id, userAttempts, qMap, Date.now(), studyState);
+
+    const topicQuestions = store.state.questions.filter(
+      (q) => q.topicId === topic.id && q.publicationStatus === 'published'
+    );
+
+    res.json({
+      unit: { id: unit.id, order: unit.order, title: unit.title },
+      lesson: { id: lesson.id, order: lesson.order, title: lesson.title, sourcePages: lesson.sourcePages },
+      topic: { ...topic, order: topic.order ?? topicIndexInLesson + 1, estimatedMinutes: topic.estimatedMinutes ?? 5 },
+      topicIndex: topicIndexInLesson + 1,
+      totalTopicsInLesson: lessonTopics.length,
+      prevTopic: prevItem
+        ? { id: prevItem.topic.id, title: prevItem.topic.title, lessonId: prevItem.lesson.id, lessonTitle: prevItem.lesson.title }
+        : null,
+      nextTopic: nextItem
+        ? { id: nextItem.topic.id, title: nextItem.topic.title, lessonId: nextItem.lesson.id, lessonTitle: nextItem.lesson.title }
+        : null,
+      questionCount: topicQuestions.length,
+      objectiveCount: topicQuestions.filter((q) => q.type !== 'essay').length,
+      essayCount: topicQuestions.filter((q) => q.type === 'essay').length,
+      mastery,
+    });
+  });
+
+  router.post('/topics/:topicId/start', requireAuth, (req: AuthedRequest, res) => {
+    const found = getAllTopicsFlat().find((x) => x.topic.id === req.params.topicId);
+    if (!found) return res.status(404).json({ error: 'الموضوع غير موجود.' });
+    const rec = store.markTopicStudying(req.user!.id, found.topic.id, found.lesson.id, found.unit.id);
+    emitLearningEvent(req.user!.id, 'topic_started', {
+      topicId: found.topic.id,
+      lessonId: found.lesson.id,
+    });
+    store.save();
+    const userAttempts = store.state.attempts.filter((a) => a.userId === req.user!.id);
+    const mastery = computeTopicMastery(
+      found.topic.id,
+      found.lesson.id,
+      found.unit.id,
+      userAttempts,
+      getQuestionMap(),
+      Date.now(),
+      rec
+    );
+    res.json({ studyState: rec, mastery });
+  });
+
+  router.post('/topics/:topicId/complete-content', requireAuth, (req: AuthedRequest, res) => {
+    const found = getAllTopicsFlat().find((x) => x.topic.id === req.params.topicId);
+    if (!found) return res.status(404).json({ error: 'الموضوع غير موجود.' });
+    // Marks reading content completed ONLY — NEVER marks topic mastered!
+    const rec = store.markTopicContentCompleted(req.user!.id, found.topic.id, found.lesson.id, found.unit.id);
+    emitLearningEvent(req.user!.id, 'topic_content_completed', {
+      topicId: found.topic.id,
+      lessonId: found.lesson.id,
+    });
+    store.save();
+    const userAttempts = store.state.attempts.filter((a) => a.userId === req.user!.id);
+    const mastery = computeTopicMastery(
+      found.topic.id,
+      found.lesson.id,
+      found.unit.id,
+      userAttempts,
+      getQuestionMap(),
+      Date.now(),
+      rec
+    );
+    res.json({ studyState: rec, mastery });
   });
 
   // =========================================================
@@ -575,7 +897,7 @@ export function buildApiRouter(): Router {
   });
 
   // =========================================================
-  // Practice Session & Submission (Question-First Immediate Feedback)
+  // Practice Session & Submission (Topic-Locked & Pedagogically Ordered)
   // =========================================================
   router.post('/practice/sessions', requireAuth, (req: AuthedRequest, res) => {
     const userId = req.user!.id;
@@ -583,7 +905,13 @@ export function buildApiRouter(): Router {
     const published = store.state.questions.filter((q) => q.publicationStatus === 'published');
 
     let pool: Question[] = [];
-    if (mode === 'mistakes') {
+    if (mode === 'topic' || (topicId && mode !== 'mistakes' && mode !== 'bookmarks' && mode !== 'revision')) {
+      if (!topicId) {
+        return res.status(400).json({ error: 'يجب تحديد الموضوع لبدء تدريب خاص به.' });
+      }
+      // Strictly questions from THIS topic only, ordered pedagogically
+      pool = orderQuestionsPedagogically(published.filter((q) => q.topicId === topicId));
+    } else if (mode === 'mistakes') {
       const mistakeIds = new Set(buildMistakesList(userId).filter((m) => !m.cleared).map((m) => m.question.id));
       pool = published.filter((q) => mistakeIds.has(q.id));
     } else if (mode === 'bookmarks') {
@@ -595,26 +923,31 @@ export function buildApiRouter(): Router {
       const dueTopics = new Set<string>();
       for (const { unit, lesson } of getAllLessonsFlat()) {
         for (const t of lesson.topics) {
-          const m = computeTopicMastery(t.id, lesson.id, unit.id, userAttempts, qMap);
+          const m = computeTopicMastery(
+            t.id,
+            lesson.id,
+            unit.id,
+            userAttempts,
+            qMap,
+            Date.now(),
+            store.getTopicStudyState(userId, t.id)
+          );
           if (m.masteryLevel === 'needs_revision' || (m.nextReviewAt && new Date(m.nextReviewAt).getTime() <= Date.now())) {
             dueTopics.add(t.id);
           }
         }
       }
-      // Prefer different questions testing weak/due topics
       pool = published.filter((q) => dueTopics.has(q.topicId));
       if (pool.length === 0) {
         pool = published.slice(0, 10);
       }
-      pool = shuffleArray(pool).slice(0, 12);
-    } else if (topicId) {
-      pool = published.filter((q) => q.topicId === topicId);
+      pool = orderQuestionsPedagogically(shuffleArray(pool).slice(0, 12));
     } else if (lessonId) {
-      pool = published.filter((q) => q.lessonId === lessonId);
+      pool = orderQuestionsPedagogically(published.filter((q) => q.lessonId === lessonId));
     } else if (unitId) {
-      pool = published.filter((q) => q.unitId === unitId);
+      pool = orderQuestionsPedagogically(published.filter((q) => q.unitId === unitId));
     } else {
-      pool = published.slice(0, 15);
+      pool = orderQuestionsPedagogically(published.slice(0, 15));
     }
 
     if (onlyUnanswered) {
@@ -623,27 +956,19 @@ export function buildApiRouter(): Router {
       if (unanswered.length > 0) pool = unanswered;
     }
 
-    // Order original lesson questions smoothly first (1..14) then additional items
-    if (mode === 'lesson') {
-      pool.sort((a, b) => {
-        const ao = a.isOriginalUserPdf ? 0 : 1;
-        const bo = b.isOriginalUserPdf ? 0 : 1;
-        if (ao !== bo) return ao - bo;
-        return (a.orderInLesson ?? 999) - (b.orderInLesson ?? 999);
-      });
-    }
-
     if (pool.length === 0) {
       return res.status(400).json({ error: 'لا توجد أسئلة متاحة لهذه الجلسة حالياً.' });
     }
 
+    const effectiveMode = topicId && mode === 'lesson' ? 'topic' : mode;
     const now = new Date().toISOString();
     const session = {
       id: `ps-${crypto.randomUUID().slice(0, 8)}`,
       userId,
-      lessonId,
-      unitId,
-      mode,
+      lessonId: lessonId ?? pool[0]?.lessonId,
+      unitId: unitId ?? pool[0]?.unitId,
+      topicId: effectiveMode === 'topic' ? topicId : undefined,
+      mode: effectiveMode,
       questionIds: pool.map((q) => q.id),
       currentIndex: 0,
       answeredIds: [],
@@ -707,6 +1032,11 @@ export function buildApiRouter(): Router {
       }
     }
 
+    const validContext: QuestionAttempt['context'] =
+      context === 'mistakes_retry' || context === 'revision' || context === 'topic_practice'
+        ? context
+        : 'practice';
+
     const attempt: QuestionAttempt = {
       id: `att-${crypto.randomUUID().slice(0, 10)}`,
       userId,
@@ -714,7 +1044,7 @@ export function buildApiRouter(): Router {
       lessonId: question.lessonId,
       unitId: question.unitId,
       topicId: question.topicId,
-      context: context === 'mistakes_retry' || context === 'revision' ? context : 'practice',
+      context: validContext,
       studentAnswer: studentAnswer ?? '',
       isCorrect: evalObj.isCorrect,
       hintUsed: Boolean(hintUsed),
@@ -726,7 +1056,6 @@ export function buildApiRouter(): Router {
     };
     store.state.attempts.push(attempt);
 
-    // Update session progress if attached
     if (sessionId) {
       const session = store.state.practiceSessions.find((s) => s.id === sessionId && s.userId === userId);
       if (session) {
@@ -738,18 +1067,23 @@ export function buildApiRouter(): Router {
         session.updatedAt = new Date().toISOString();
         if (session.answeredIds.length >= session.questionIds.length) {
           session.completedAt = session.updatedAt;
-          await emitLearningEvent(
+          emitLearningEvent(
             userId,
-            session.mode === 'revision' ? 'revision_session_completed' : 'lesson_practice_completed',
-            { sessionId: session.id, lessonId: session.lessonId, total: session.questionIds.length }
+            session.mode === 'revision'
+              ? 'revision_session_completed'
+              : session.mode === 'topic'
+                ? 'topic_practice_completed'
+                : 'lesson_practice_completed',
+            { sessionId: session.id, lessonId: session.lessonId, topicId: session.topicId, total: session.questionIds.length }
           );
         }
       }
     }
 
-    await emitLearningEvent(userId, 'question_answered', {
+    emitLearningEvent(userId, 'question_answered', {
       questionId: question.id,
       lessonId: question.lessonId,
+      topicId: question.topicId,
       isCorrect: evalObj.isCorrect,
       hintUsed: Boolean(hintUsed),
     });
@@ -761,10 +1095,11 @@ export function buildApiRouter(): Router {
       question.lessonId,
       question.unitId,
       userAttempts,
-      qMap
+      qMap,
+      Date.now(),
+      store.getTopicStudyState(userId, question.topicId)
     );
 
-    // Find a misconception note if MCQ wrong choice has one
     let misconceptionNote: string | undefined;
     if (evalObj.isCorrect === false) {
       if (question.type === 'mcq' && question.options) {
@@ -775,7 +1110,6 @@ export function buildApiRouter(): Router {
       }
     }
 
-    // Find another distinct question testing the same concept/topic
     const similar = store.state.questions.find(
       (q) =>
         q.id !== question.id &&
@@ -819,7 +1153,7 @@ export function buildApiRouter(): Router {
 
     if (!isAiAvailable()) {
       return res.status(503).json({
-        error: 'خدمة الشرح الذكي (Gemini) غير مفعلة حالياً؛ يمكنك الاعتماد على الشرح المعتمد المرفق بالسؤال.',
+        error: 'خدمة الشرح الإضافي غير مفعلة حالياً؛ يمكنك الاعتماد على الشرح المعتمد المرفق بالسؤال.',
         aiAvailable: false,
       });
     }
@@ -855,7 +1189,10 @@ export function buildApiRouter(): Router {
       if (!q) continue;
       const lastWrong = wrongs[wrongs.length - 1];
       const subsequentCorrect = list.filter(
-        (a) => new Date(a.createdAt).getTime() > new Date(lastWrong.createdAt).getTime() && a.isCorrect === true && !a.hintUsed
+        (a) =>
+          new Date(a.createdAt).getTime() > new Date(lastWrong.createdAt).getTime() &&
+          a.isCorrect === true &&
+          !a.hintUsed
       );
       const found = allLessons.find((x) => x.lesson.id === q.lessonId);
       const topic = found?.lesson.topics.find((t) => t.id === q.topicId);
@@ -864,7 +1201,7 @@ export function buildApiRouter(): Router {
         lastWrongAt: lastWrong.createdAt,
         wrongCount: wrongs.length,
         subsequentCorrectCount: subsequentCorrect.length,
-        cleared: subsequentCorrect.length >= 2, // Must prove mastery twice independently
+        cleared: subsequentCorrect.length >= 2,
         lessonTitle: found?.lesson.title ?? q.lessonId,
         unitTitle: found?.unit.title ?? q.unitId,
         topicTitle: topic?.title ?? q.topicId,
@@ -956,7 +1293,6 @@ export function buildApiRouter(): Router {
     const questionCount = Math.max(5, Math.min(60, Number(cfg.questionCount) || 15));
     const durationMinutes = Math.max(5, Math.min(180, Number(cfg.durationMinutes) || 25));
 
-    // Formal exams include only verified/published questions (never unreviewed AI drafts)
     let pool = store.state.questions.filter(
       (q) => q.publicationStatus === 'published' && q.verificationStatus !== 'rejected'
     );
@@ -966,6 +1302,9 @@ export function buildApiRouter(): Router {
     }
     if (cfg.lessonIds && cfg.lessonIds.length > 0) {
       pool = pool.filter((q) => cfg.lessonIds!.includes(q.lessonId));
+    }
+    if (cfg.topicIds && cfg.topicIds.length > 0) {
+      pool = pool.filter((q) => cfg.topicIds!.includes(q.topicId));
     }
     if (cfg.types && cfg.types.length > 0) {
       pool = pool.filter((q) => cfg.types!.includes(q.type));
@@ -1002,7 +1341,7 @@ export function buildApiRouter(): Router {
         : examType === 'unit'
           ? 'اختبار وحدة دراسية'
           : examType === 'lesson'
-            ? 'اختبار درس'
+            ? 'تقييم درس'
             : examType === 'revision'
               ? 'اختبار مراجعة الأخطاء'
               : examType === 'analytical'
@@ -1019,6 +1358,7 @@ export function buildApiRouter(): Router {
         examType,
         unitIds: cfg.unitIds,
         lessonIds: cfg.lessonIds,
+        topicIds: cfg.topicIds,
         types: cfg.types,
         difficulties: cfg.difficulties,
         questionCount: selected.length,
@@ -1054,10 +1394,7 @@ export function buildApiRouter(): Router {
       .map((q) => toPublicQuestion(q, req.user!.id, false));
 
     res.json({
-      attempt:
-        attempt.status === 'submitted'
-          ? attempt
-          : { ...attempt, result: undefined }, // Never leak result prior to submit
+      attempt: attempt.status === 'submitted' ? attempt : { ...attempt, result: undefined },
       questions,
     });
   });
@@ -1095,20 +1432,19 @@ export function buildApiRouter(): Router {
     });
   });
 
-  router.post('/exams/attempts/:id/submit', requireAuth, async (req: AuthedRequest, res) => {
+  router.post('/exams/attempts/:id/submit', requireAuth, (req: AuthedRequest, res) => {
     const attempt = store.state.examAttempts.find((e) => e.id === req.params.id);
     if (!attempt) return res.status(404).json({ error: 'الاختبار غير موجود.' });
     if (attempt.userId !== req.user!.id) {
       return res.status(403).json({ error: 'غير مصرح بتسليم هذا الاختبار.' });
     }
     if (attempt.status === 'submitted') {
-      // Idempotent return of stored immutable result
       return res.json({ attempt });
     }
 
-    // Never trust client-provided score; always grade strictly on the server
     const qMap = getQuestionMap();
     const submittedAt = new Date().toISOString();
+    const topicTitles = new Map(getAllTopicsFlat().map((x) => [x.topic.id, x.topic.title]));
 
     let objectiveTotal = 0;
     let objectiveCorrect = 0;
@@ -1118,8 +1454,10 @@ export function buildApiRouter(): Router {
     let essayAnswered = 0;
 
     const unitStats = new Map<string, { total: number; correct: number }>();
+    const topicStats = new Map<string, { total: number; correct: number }>();
     const typeStats = new Map<string, { total: number; correct: number }>();
     const lessonWrongCounts = new Map<string, number>();
+    const topicWrongCounts = new Map<string, number>();
     const reviews: ExamResultQuestionReview[] = [];
 
     for (const qId of attempt.questionIds) {
@@ -1148,6 +1486,7 @@ export function buildApiRouter(): Router {
           isCorrect = false;
           objectiveUnanswered++;
           lessonWrongCounts.set(q.lessonId, (lessonWrongCounts.get(q.lessonId) ?? 0) + 1);
+          topicWrongCounts.set(q.topicId, (topicWrongCounts.get(q.topicId) ?? 0) + 1);
         } else {
           const ev = evaluateObjectiveAnswer(q, ans);
           isCorrect = Boolean(ev.isCorrect);
@@ -1155,6 +1494,7 @@ export function buildApiRouter(): Router {
           else {
             objectiveIncorrect++;
             lessonWrongCounts.set(q.lessonId, (lessonWrongCounts.get(q.lessonId) ?? 0) + 1);
+            topicWrongCounts.set(q.topicId, (topicWrongCounts.get(q.topicId) ?? 0) + 1);
           }
         }
 
@@ -1163,12 +1503,16 @@ export function buildApiRouter(): Router {
         if (isCorrect) uS.correct++;
         unitStats.set(q.unitId, uS);
 
+        const tpS = topicStats.get(q.topicId) ?? { total: 0, correct: 0 };
+        tpS.total++;
+        if (isCorrect) tpS.correct++;
+        topicStats.set(q.topicId, tpS);
+
         const tS = typeStats.get(q.type) ?? { total: 0, correct: 0 };
         tS.total++;
         if (isCorrect) tS.correct++;
         typeStats.set(q.type, tS);
 
-        // Save attempt record for analytics/mistakes tracking
         store.state.attempts.push({
           id: `att-${crypto.randomUUID().slice(0, 10)}`,
           userId: attempt.userId,
@@ -1193,6 +1537,7 @@ export function buildApiRouter(): Router {
         questionId: q.id,
         unitId: q.unitId,
         lessonId: q.lessonId,
+        topicId: q.topicId,
         type: q.type,
         prompt: q.prompt,
         sourcePageRef: q.sourcePageRef,
@@ -1231,6 +1576,13 @@ export function buildApiRouter(): Router {
             percent: st.total > 0 ? Math.round((st.correct / st.total) * 100) : 0,
           };
         }),
+      byTopic: Array.from(topicStats.entries()).map(([topicId, st]) => ({
+        topicId,
+        topicTitle: topicTitles.get(topicId) ?? topicId,
+        total: st.total,
+        correct: st.correct,
+        percent: st.total > 0 ? Math.round((st.correct / st.total) * 100) : 0,
+      })),
       byType: Array.from(typeStats.entries()).map(([type, st]) => ({
         type: type as Question['type'],
         total: st.total,
@@ -1241,10 +1593,14 @@ export function buildApiRouter(): Router {
         .sort((a, b) => b[1] - a[1])
         .slice(0, 3)
         .map(([lId]) => lId),
+      weakTopicIds: Array.from(topicWrongCounts.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 4)
+        .map(([tId]) => tId),
       reviews,
     };
 
-    await emitLearningEvent(
+    emitLearningEvent(
       attempt.userId,
       attempt.examType === 'semester' ? 'semester_exam_completed' : 'unit_exam_completed',
       {
@@ -1285,6 +1641,10 @@ export function buildApiRouter(): Router {
     const byLesson = allLessons.map(({ unit, lesson }) => {
       const a = objAttempts.filter((x) => x.lessonId === lesson.id);
       const correct = a.filter((x) => x.isCorrect === true).length;
+      const activeTopics = lesson.topics.filter((t) => t.published !== false);
+      const topicMs = activeTopics.map((t) =>
+        computeTopicMastery(t.id, lesson.id, unit.id, userAttempts, qMap, Date.now(), store.getTopicStudyState(userId, t.id))
+      );
       return {
         lessonId: lesson.id,
         unitId: unit.id,
@@ -1293,6 +1653,10 @@ export function buildApiRouter(): Router {
         attempts: a.length,
         correct,
         accuracyPercent: a.length > 0 ? Math.round((correct / a.length) * 100) : 0,
+        topicsTotal: activeTopics.length,
+        topicsStudied: topicMs.filter((m) => m.learningState !== 'not_started').length,
+        topicsContentCompleted: topicMs.filter((m) => m.contentCompleted).length,
+        topicsMastered: topicMs.filter((m) => m.learningState === 'mastered').length,
       };
     });
 
@@ -1313,13 +1677,23 @@ export function buildApiRouter(): Router {
     }));
 
     const topicList = allLessons.flatMap(({ unit, lesson }) =>
-      lesson.topics.map((t) => ({
-        topicId: t.id,
-        topicTitle: t.title,
-        lessonId: lesson.id,
-        lessonTitle: lesson.title,
-        mastery: computeTopicMastery(t.id, lesson.id, unit.id, userAttempts, qMap),
-      }))
+      lesson.topics
+        .filter((t) => t.published !== false)
+        .map((t) => ({
+          topicId: t.id,
+          topicTitle: t.title,
+          lessonId: lesson.id,
+          lessonTitle: lesson.title,
+          mastery: computeTopicMastery(
+            t.id,
+            lesson.id,
+            unit.id,
+            userAttempts,
+            qMap,
+            Date.now(),
+            store.getTopicStudyState(userId, t.id)
+          ),
+        }))
     );
 
     res.json({
@@ -1330,6 +1704,10 @@ export function buildApiRouter(): Router {
         objAttempts.length > 0
           ? Math.round((objAttempts.filter((a) => a.isCorrect).length / objAttempts.length) * 100)
           : 0,
+      totalTopics: topicList.length,
+      studiedTopics: topicList.filter((t) => t.mastery.learningState !== 'not_started').length,
+      contentCompletedTopics: topicList.filter((t) => t.mastery.contentCompleted).length,
+      masteredTopics: topicList.filter((t) => t.mastery.learningState === 'mastered').length,
       byUnit,
       byLesson,
       byType,
@@ -1341,7 +1719,7 @@ export function buildApiRouter(): Router {
         .filter((t) => t.mastery.attemptsCount > 0 && t.mastery.accuracyPercent < 75)
         .sort((a, b) => a.mastery.accuracyPercent - b.mastery.accuracyPercent)
         .slice(0, 6),
-      recentEvents: store.state.learningEvents.filter((e) => e.userId === userId).slice(0, 12),
+      recentEvents: store.state.learningEvents.filter((e) => e.userId === userId).slice(0, 15),
     });
   });
 
@@ -1351,7 +1729,7 @@ export function buildApiRouter(): Router {
   router.get('/settings', requireAuth, (req: AuthedRequest, res) => {
     res.json({
       settings: store.state.settings[req.user!.id] ?? { theme: 'light', fontScale: 1, highContrast: false },
-      madaIntegrationMode: learningEventAdapter.mode,
+      storageMode: store.storageMode,
     });
   });
 
@@ -1367,11 +1745,13 @@ export function buildApiRouter(): Router {
   });
 
   // =========================================================
-  // Admin Endpoints (Role-Protected + Full Audit Log)
+  // Admin Endpoints (Strictly Role-Protected + Full Audit Log)
   // =========================================================
   router.get('/admin/overview', requireAdmin, (_req, res) => {
     const qs = store.state.questions;
     const allLessons = getAllLessonsFlat();
+    const allTopics = getAllTopicsFlat();
+
     const byLesson = allLessons.map(({ unit, lesson }) => {
       const lQs = qs.filter((q) => q.lessonId === lesson.id);
       const orig = lQs.filter((q) => q.isOriginalUserPdf);
@@ -1382,11 +1762,15 @@ export function buildApiRouter(): Router {
         unitOrder: unit.order,
         lessonId: lesson.id,
         lessonTitle: lesson.title,
+        topicsCount: lesson.topics.length,
+        published: lesson.published,
         originalCount: orig.length,
         additionalCount: extra.length,
         assessmentCount: assess.length,
         totalCount: lQs.length,
-        needsReviewCount: lQs.filter((q) => q.verificationStatus === 'needs_review' || q.verificationStatus === 'conflict_flagged').length,
+        needsReviewCount: lQs.filter(
+          (q) => q.verificationStatus === 'needs_review' || q.verificationStatus === 'conflict_flagged'
+        ).length,
         mcqCount: lQs.filter((q) => q.type === 'mcq').length,
         tfCount: lQs.filter((q) => q.type === 'true_false').length,
         fillCount: lQs.filter((q) => q.type === 'fill_blank').length,
@@ -1394,7 +1778,6 @@ export function buildApiRouter(): Router {
       };
     });
 
-    // Near-duplicate check across published prompts
     const duplicateWarnings: Array<{ q1: string; q2: string; similarity: number; promptPreview: string }> = [];
     for (let i = 0; i < qs.length; i++) {
       for (let j = i + 1; j < qs.length; j++) {
@@ -1419,9 +1802,15 @@ export function buildApiRouter(): Router {
         totalSources: store.state.sources.length,
         processedSources: store.state.sources.filter((s) => s.status === 'processed').length,
         awaitingUploadSources: store.state.sources.filter((s) => s.status === 'awaiting_upload').length,
+        totalUnits: store.state.curriculum.units.length,
+        totalLessons: allLessons.length,
+        totalTopics: allTopics.length,
+        unpublishedTopicsCount: allTopics.filter((x) => x.topic.published === false).length,
         totalOriginalQuestions: qs.filter((q) => q.isOriginalUserPdf).length,
         targetOriginalQuestions: 168,
-        totalAdditionalQuestions: qs.filter((q) => q.sourceClassification === 'derived_supplementary' || q.sourceClassification === 'ai_generated').length,
+        totalAdditionalQuestions: qs.filter(
+          (q) => q.sourceClassification === 'derived_supplementary' || q.sourceClassification === 'ai_generated'
+        ).length,
         totalAssessmentQuestions: qs.filter((q) => q.sourceClassification === 'moe_assessment_book').length,
         totalPublished: qs.filter((q) => q.publicationStatus === 'published').length,
         reviewQueueCount: qs.filter((q) => q.publicationStatus === 'review_queue').length,
@@ -1434,6 +1823,7 @@ export function buildApiRouter(): Router {
       },
       analytics: {
         activeLearners: new Set(attempts.map((a) => a.userId)).size,
+        registeredStudents: store.state.users.filter((u) => u.role === 'student' && !u.isDemo).length,
         totalAttempts: attempts.length,
         overallAccuracyPercent:
           objAttempts.length > 0
@@ -1441,20 +1831,173 @@ export function buildApiRouter(): Router {
             : 0,
         submittedExamsCount: store.state.examAttempts.filter((e) => e.status === 'submitted').length,
       },
+      storageMode: store.storageMode,
       sources: store.state.sources,
       conflicts: store.state.conflicts,
       aiAvailable: isAiAvailable(),
     });
   });
 
+  // Full Curriculum & Topic Content Editor endpoints
+  router.get('/admin/curriculum', requireAdmin, (_req, res) => {
+    res.json({ curriculum: store.state.curriculum });
+  });
+
+  router.patch('/admin/lessons/:lessonId', requireAdmin, (req: AuthedRequest, res) => {
+    const found = getAllLessonsFlat().find((x) => x.lesson.id === req.params.lessonId);
+    if (!found) return res.status(404).json({ error: 'الدرس غير موجود.' });
+    const lesson = found.lesson;
+    const allowed: Array<keyof Lesson> = ['title', 'summary', 'objectives', 'estimatedMinutes', 'published'];
+    for (const key of allowed) {
+      if (req.body[key] !== undefined) {
+        (lesson as unknown as Record<string, unknown>)[key] = req.body[key];
+      }
+    }
+    store.logAudit({
+      actorId: req.user!.id,
+      actorName: req.user!.displayName,
+      action: 'LESSON_UPDATED',
+      entityType: 'Lesson',
+      entityId: lesson.id,
+      summary: `تحديث بيانات الدرس: ${lesson.title}`,
+    });
+    store.save();
+    res.json({ lesson });
+  });
+
+  router.post('/admin/lessons/:lessonId/topics', requireAdmin, (req: AuthedRequest, res) => {
+    const found = getAllLessonsFlat().find((x) => x.lesson.id === req.params.lessonId);
+    if (!found) return res.status(404).json({ error: 'الدرس غير موجود.' });
+    const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+    if (title.length < 2) return res.status(400).json({ error: 'عنوان الموضوع مطلوب.' });
+
+    const newTopic: Topic = {
+      id: `${found.lesson.id}-t-${crypto.randomUUID().slice(0, 6)}`,
+      lessonId: found.lesson.id,
+      order: found.lesson.topics.length + 1,
+      title,
+      estimatedMinutes: Number(req.body?.estimatedMinutes) || 5,
+      intro: typeof req.body?.intro === 'string' ? req.body.intro : '',
+      learningOutcome: typeof req.body?.learningOutcome === 'string' ? req.body.learningOutcome : '',
+      sections: Array.isArray(req.body?.sections) ? req.body.sections : [],
+      definitions: Array.isArray(req.body?.definitions) ? req.body.definitions : [],
+      keyFacts: Array.isArray(req.body?.keyFacts) ? req.body.keyFacts : [],
+      keyDates: Array.isArray(req.body?.keyDates) ? req.body.keyDates : [],
+      keyFigures: Array.isArray(req.body?.keyFigures) ? req.body.keyFigures : [],
+      keyPlaces: Array.isArray(req.body?.keyPlaces) ? req.body.keyPlaces : [],
+      causeEffect: Array.isArray(req.body?.causeEffect) ? req.body.causeEffect : [],
+      comparisonTables: Array.isArray(req.body?.comparisonTables) ? req.body.comparisonTables : [],
+      rememberPoints: Array.isArray(req.body?.rememberPoints) ? req.body.rememberPoints : [],
+      sourceDocumentId: String(req.body?.sourceDocumentId || 'src-user-supplementary'),
+      sourcePageRef: String(req.body?.sourcePageRef || 'إضافة إدارية'),
+      coverageStatus: 'partial',
+      published: req.body?.published !== false,
+    };
+    found.lesson.topics.push(newTopic);
+    found.lesson.estimatedMinutes = found.lesson.topics.reduce((sum, t) => sum + (t.estimatedMinutes ?? 5), 0);
+
+    store.logAudit({
+      actorId: req.user!.id,
+      actorName: req.user!.displayName,
+      action: 'TOPIC_CREATED',
+      entityType: 'Topic',
+      entityId: newTopic.id,
+      summary: `إضافة موضوع جديد «${newTopic.title}» للدرس ${found.lesson.title}`,
+    });
+    store.save();
+    res.status(201).json({ topic: newTopic });
+  });
+
+  router.patch('/admin/topics/:topicId', requireAdmin, (req: AuthedRequest, res) => {
+    const found = getAllTopicsFlat().find((x) => x.topic.id === req.params.topicId);
+    if (!found) return res.status(404).json({ error: 'الموضوع غير موجود.' });
+    const topic = found.topic;
+    const allowed: Array<keyof Topic> = [
+      'title',
+      'order',
+      'estimatedMinutes',
+      'intro',
+      'learningOutcome',
+      'sections',
+      'definitions',
+      'keyFacts',
+      'keyDates',
+      'keyFigures',
+      'keyPlaces',
+      'causeEffect',
+      'comparisonTables',
+      'rememberPoints',
+      'sourcePageRef',
+      'published',
+    ];
+    for (const key of allowed) {
+      if (req.body[key] !== undefined) {
+        (topic as unknown as Record<string, unknown>)[key] = req.body[key];
+      }
+    }
+    found.lesson.estimatedMinutes = found.lesson.topics.reduce((sum, t) => sum + (t.estimatedMinutes ?? 5), 0);
+    store.logAudit({
+      actorId: req.user!.id,
+      actorName: req.user!.displayName,
+      action: 'TOPIC_CONTENT_UPDATED',
+      entityType: 'Topic',
+      entityId: topic.id,
+      summary: `تحديث محتوى الموضوع: ${topic.title}`,
+    });
+    store.save();
+    res.json({ topic });
+  });
+
+  router.post('/admin/lessons/:lessonId/topics/reorder', requireAdmin, (req: AuthedRequest, res) => {
+    const found = getAllLessonsFlat().find((x) => x.lesson.id === req.params.lessonId);
+    if (!found) return res.status(404).json({ error: 'الدرس غير موجود.' });
+    const orderedIds = Array.isArray(req.body?.topicIds) ? (req.body.topicIds as string[]) : [];
+    if (orderedIds.length !== found.lesson.topics.length) {
+      return res.status(400).json({ error: 'قائمة ترتيب الموضوعات غير مكتملة.' });
+    }
+    const map = new Map(found.lesson.topics.map((t) => [t.id, t]));
+    const reordered: Topic[] = [];
+    for (let i = 0; i < orderedIds.length; i++) {
+      const t = map.get(orderedIds[i]);
+      if (!t) return res.status(400).json({ error: 'معرّف موضوع غير صالح.' });
+      reordered.push({ ...t, order: i + 1 });
+    }
+    found.lesson.topics = reordered;
+    store.logAudit({
+      actorId: req.user!.id,
+      actorName: req.user!.displayName,
+      action: 'TOPICS_REORDERED',
+      entityType: 'Lesson',
+      entityId: found.lesson.id,
+      summary: `إعادة ترتيب موضوعات الدرس: ${found.lesson.title}`,
+    });
+    store.save();
+    res.json({ topics: reordered });
+  });
+
+  // Question management with full filters & relationship validation
   router.get('/admin/questions', requireAdmin, (req, res) => {
-    const { status, lessonId, source } = req.query as Record<string, string | undefined>;
+    const { status, unitId, lessonId, topicId, type, difficulty, source, search } = req.query as Record<
+      string,
+      string | undefined
+    >;
     let list = [...store.state.questions];
     if (status === 'review_queue') list = list.filter((q) => q.publicationStatus === 'review_queue');
-    else if (status === 'needs_review') list = list.filter((q) => q.verificationStatus === 'needs_review' || q.verificationStatus === 'conflict_flagged');
+    else if (status === 'needs_review') {
+      list = list.filter((q) => q.verificationStatus === 'needs_review' || q.verificationStatus === 'conflict_flagged');
+    } else if (status === 'published') list = list.filter((q) => q.publicationStatus === 'published');
     else if (status === 'archived') list = list.filter((q) => q.publicationStatus === 'archived');
+    if (unitId) list = list.filter((q) => q.unitId === unitId);
     if (lessonId) list = list.filter((q) => q.lessonId === lessonId);
+    if (topicId) list = list.filter((q) => q.topicId === topicId);
+    if (type) list = list.filter((q) => q.type === type);
+    if (difficulty) list = list.filter((q) => q.difficulty === difficulty);
     if (source === 'original') list = list.filter((q) => q.isOriginalUserPdf);
+    else if (source === 'additional') list = list.filter((q) => !q.isOriginalUserPdf);
+    if (search && search.trim()) {
+      const needle = normalizeArabic(search.trim());
+      list = list.filter((q) => normalizeArabic(q.prompt).includes(needle) || q.id.includes(search.trim()));
+    }
     res.json({ total: list.length, questions: list });
   });
 
@@ -1463,20 +2006,26 @@ export function buildApiRouter(): Router {
     if (!body.prompt || !body.lessonId || !body.unitId || !body.type || body.correctAnswer === undefined) {
       return res.status(400).json({ error: 'حقول السؤال الأساسية مطلوبة (النص، الوحدة، الدرس، النوع، الإجابة الصحيحة).' });
     }
+    const unitId = String(body.unitId);
+    const lessonId = String(body.lessonId);
+    const topicId = String(body.topicId || `${lessonId}-t1`);
+    const linkErr = validateCurriculumLink(unitId, lessonId, topicId);
+    if (linkErr) return res.status(400).json({ error: linkErr });
+
     const now = new Date().toISOString();
     const q: Question = {
       id: `adm-${crypto.randomUUID().slice(0, 8)}`,
       curriculumId: store.state.curriculum.id,
-      unitId: String(body.unitId),
-      lessonId: String(body.lessonId),
-      topicId: String(body.topicId || `${body.lessonId}-t1`),
+      unitId,
+      lessonId,
+      topicId,
       type: body.type,
       prompt: String(body.prompt).trim(),
       originalText: String(body.prompt).trim(),
       options: Array.isArray(body.options) ? body.options : undefined,
       correctAnswer: body.correctAnswer,
       acceptedAnswers: Array.isArray(body.acceptedAnswers) ? body.acceptedAnswers : undefined,
-      hint: String(body.hint || 'راجع المفهوم الأساسي للدرس.'),
+      hint: String(body.hint || 'راجع شرح الموضوع المرتبط بالسؤال.'),
       explanation: String(body.explanation || ''),
       conceptNote: String(body.conceptNote || ''),
       reinforcementNote: String(body.reinforcementNote || ''),
@@ -1499,7 +2048,7 @@ export function buildApiRouter(): Router {
       action: 'QUESTION_CREATED',
       entityType: 'Question',
       entityId: q.id,
-      summary: `إضافة سؤال جديد للدرس ${q.lessonId}`,
+      summary: `إضافة سؤال جديد للموضوع ${q.topicId}`,
       after: { id: q.id, prompt: q.prompt },
     });
     store.save();
@@ -1509,7 +2058,24 @@ export function buildApiRouter(): Router {
   router.patch('/admin/questions/:id', requireAdmin, (req: AuthedRequest, res) => {
     const q = store.state.questions.find((x) => x.id === req.params.id);
     if (!q) return res.status(404).json({ error: 'السؤال غير موجود.' });
-    const before = { prompt: q.prompt, publicationStatus: q.publicationStatus, verificationStatus: q.verificationStatus };
+
+    const nextUnitId = req.body.unitId !== undefined ? String(req.body.unitId) : q.unitId;
+    const nextLessonId = req.body.lessonId !== undefined ? String(req.body.lessonId) : q.lessonId;
+    const nextTopicId = req.body.topicId !== undefined ? String(req.body.topicId) : q.topicId;
+    if (nextUnitId !== q.unitId || nextLessonId !== q.lessonId || nextTopicId !== q.topicId) {
+      const linkErr = validateCurriculumLink(nextUnitId, nextLessonId, nextTopicId);
+      if (linkErr) return res.status(400).json({ error: linkErr });
+      q.unitId = nextUnitId;
+      q.lessonId = nextLessonId;
+      q.topicId = nextTopicId;
+    }
+
+    const before = {
+      prompt: q.prompt,
+      topicId: q.topicId,
+      publicationStatus: q.publicationStatus,
+      verificationStatus: q.verificationStatus,
+    };
     const allowed: Array<keyof Question> = [
       'prompt',
       'hint',
@@ -1519,6 +2085,7 @@ export function buildApiRouter(): Router {
       'correctAnswer',
       'acceptedAnswers',
       'difficulty',
+      'skill',
       'verificationStatus',
       'publicationStatus',
       'sourcePageRef',
@@ -1529,7 +2096,6 @@ export function buildApiRouter(): Router {
         (q as unknown as Record<string, unknown>)[key] = req.body[key];
       }
     }
-    // Keep originalText immutable for imported source questions!
     q.updatedAt = new Date().toISOString();
     store.logAudit({
       actorId: req.user!.id,
@@ -1537,9 +2103,14 @@ export function buildApiRouter(): Router {
       action: 'QUESTION_UPDATED',
       entityType: 'Question',
       entityId: q.id,
-      summary: `تعديل بيانات السؤال ${q.id} (مع الحفاظ على النص الأصلي المستورد)`,
+      summary: `تعديل بيانات السؤال ${q.id}`,
       before,
-      after: { prompt: q.prompt, publicationStatus: q.publicationStatus, verificationStatus: q.verificationStatus },
+      after: {
+        prompt: q.prompt,
+        topicId: q.topicId,
+        publicationStatus: q.publicationStatus,
+        verificationStatus: q.verificationStatus,
+      },
     });
     store.save();
     res.json({ question: q });
@@ -1550,19 +2121,20 @@ export function buildApiRouter(): Router {
     const found = getAllLessonsFlat().find((x) => x.lesson.id === lessonId);
     if (!found) return res.status(404).json({ error: 'الدرس غير موجود.' });
     if (!isAiAvailable()) {
-      return res.status(503).json({ error: 'مفتاح Gemini غير مهيأ على الخادم لتوليد مسودات الأسئلة.' });
+      return res.status(503).json({ error: 'خدمة التوليد الذكي غير مهيأة على الخادم حالياً.' });
     }
     const draft = await generateQuestionDraftForReview(found.lesson, topicId, skill, difficulty);
     if (!draft) {
       return res.status(502).json({ error: 'تعذر توليد مسودة سؤال الآن.' });
     }
     const now = new Date().toISOString();
+    const resolvedTopicId = topicId || found.lesson.topics[0]?.id || `${found.lesson.id}-t1`;
     const q: Question = {
       id: `ai-${crypto.randomUUID().slice(0, 8)}`,
       curriculumId: store.state.curriculum.id,
       unitId: found.unit.id,
       lessonId: found.lesson.id,
-      topicId: topicId || found.lesson.topics[0]?.id || `${found.lesson.id}-t1`,
+      topicId: resolvedTopicId,
       type: 'mcq',
       prompt: draft.prompt,
       originalText: draft.prompt,
@@ -1579,7 +2151,7 @@ export function buildApiRouter(): Router {
       sourcePageRef: `مسودة ذكية مرتبطة بـ ${found.lesson.sourcePages}`,
       answerProvenance: 'generated_suggestion_rubric',
       verificationStatus: 'needs_review',
-      publicationStatus: 'review_queue', // ALWAYS enters review queue first!
+      publicationStatus: 'review_queue',
       isOriginalUserPdf: false,
       needsReviewReason: 'سؤال مولَّد آلياً بانتظار المراجعة والتحقق البشري قبل النشر.',
       createdAt: now,
@@ -1620,7 +2192,7 @@ export function buildApiRouter(): Router {
   });
 
   router.get('/admin/export/questions.json', requireAdmin, (_req, res) => {
-    res.setHeader('Content-Disposition', 'attachment; filename="mada-history-questions.json"');
+    res.setHeader('Content-Disposition', 'attachment; filename="national-history-questions.json"');
     res.json({
       exportedAt: new Date().toISOString(),
       curriculumId: store.state.curriculum.id,
@@ -1631,13 +2203,26 @@ export function buildApiRouter(): Router {
 
   router.get('/admin/export/questions.csv', requireAdmin, (_req, res) => {
     const escapeCsv = (v: unknown) => `"${String(v ?? '').replaceAll('"', '""')}"`;
-    const headers = ['id', 'unitId', 'lessonId', 'topicId', 'type', 'difficulty', 'skill', 'sourceClassification', 'sourcePageRef', 'verificationStatus', 'publicationStatus', 'prompt'];
+    const headers = [
+      'id',
+      'unitId',
+      'lessonId',
+      'topicId',
+      'type',
+      'difficulty',
+      'skill',
+      'sourceClassification',
+      'sourcePageRef',
+      'verificationStatus',
+      'publicationStatus',
+      'prompt',
+    ];
     const rows = store.state.questions.map((q) =>
       headers.map((h) => escapeCsv((q as unknown as Record<string, unknown>)[h])).join(',')
     );
     const csv = '\uFEFF' + [headers.join(','), ...rows].join('\n');
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', 'attachment; filename="mada-history-questions.csv"');
+    res.setHeader('Content-Disposition', 'attachment; filename="national-history-questions.csv"');
     res.send(csv);
   });
 
@@ -1656,6 +2241,12 @@ export function buildApiRouter(): Router {
         errors.push(`صف ${idx + 1}: حقول أساسية مفقودة`);
         return;
       }
+      const topicId = raw.topicId || `${raw.lessonId}-t1`;
+      const linkErr = validateCurriculumLink(raw.unitId, raw.lessonId, topicId);
+      if (linkErr) {
+        errors.push(`صف ${idx + 1}: ${linkErr}`);
+        return;
+      }
       const id = raw.id && !existingIds.has(raw.id) ? raw.id : `imp-${crypto.randomUUID().slice(0, 8)}`;
       existingIds.add(id);
       store.state.questions.push({
@@ -1663,14 +2254,14 @@ export function buildApiRouter(): Router {
         curriculumId: store.state.curriculum.id,
         unitId: raw.unitId,
         lessonId: raw.lessonId,
-        topicId: raw.topicId || `${raw.lessonId}-t1`,
+        topicId,
         type: raw.type,
         prompt: String(raw.prompt).trim(),
         originalText: String(raw.prompt).trim(),
         options: raw.options,
         correctAnswer: raw.correctAnswer,
         acceptedAnswers: raw.acceptedAnswers,
-        hint: raw.hint || 'راجع الدرس.',
+        hint: raw.hint || 'راجع شرح الموضوع.',
         explanation: raw.explanation || '',
         conceptNote: raw.conceptNote || '',
         reinforcementNote: raw.reinforcementNote || '',
@@ -1707,7 +2298,6 @@ export function buildApiRouter(): Router {
 
   router.get('/admin/learning-events', requireAdmin, (_req, res) => {
     res.json({
-      mode: learningEventAdapter.mode,
       events: store.state.learningEvents.slice(0, 100),
     });
   });

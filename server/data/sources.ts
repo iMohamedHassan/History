@@ -70,7 +70,7 @@ export const INITIAL_SOURCES: SourceDocument[] = [
   {
     id: 'src-handoff-guide',
     filename: 'MadaAcademy_History_Complete_AI_Studio_Handoff_1ebe9187.pdf',
-    title: 'حزمة بناء منصة مذاكرة التاريخ الوطني (دليل التسليم والمواصفات)',
+    title: 'دليل المواصفات وهيكل المنهج المرفق (25 صفحة)',
     documentType: 'handoff_guide',
     academicYear: '2026–2027',
     totalPages: 25,

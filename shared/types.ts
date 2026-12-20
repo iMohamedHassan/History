@@ -44,9 +44,9 @@ export type VerificationStatus = 'verified' | 'needs_review' | 'conflict_flagged
 export type PublicationStatus = 'published' | 'review_queue' | 'draft' | 'archived';
 
 export interface QuestionOption {
-  id: string; // 'أ' | 'ب' | 'ج' | 'د' or option key
+  id: string;
   text: string;
-  misconception?: string; // Explanation if student picks this wrong option
+  misconception?: string;
 }
 
 export interface MatchingPair {
@@ -72,16 +72,13 @@ export interface Question {
   orderInLesson?: number;
   type: QuestionType;
   prompt: string;
-  originalText: string; // Immutable original wording when imported
-  sourceContext?: string; // Short document/table/timeline excerpt for analytical questions
+  originalText: string;
+  sourceContext?: string;
   options?: QuestionOption[];
-  // For chronology: array of item texts to order (presented shuffled on client)
   chronologyItems?: string[];
-  // For matching / cause_effect
   matchingPairs?: MatchingPair[];
-  // Answer key — NEVER exposed to client before submit or during active exam
   correctAnswer: string | boolean | string[] | Record<string, string>;
-  acceptedAnswers?: string[]; // Alternative Arabic spellings for fill_blank/short_answer
+  acceptedAnswers?: string[];
   hint: string;
   explanation: string;
   conceptNote: string;
@@ -93,7 +90,7 @@ export interface Question {
   skill: CognitiveSkill;
   sourceClassification: SourceClassification;
   sourceDocumentId: string;
-  sourcePageRef: string; // e.g. "PDF ص 3"
+  sourcePageRef: string;
   pdfPageIndex?: number;
   answerProvenance: AnswerProvenance;
   verificationStatus: VerificationStatus;
@@ -104,7 +101,6 @@ export interface Question {
   updatedAt: string;
 }
 
-// Client-safe question payload (strips answers/explanations/rubric keywords prior to submission)
 export interface PublicQuestion {
   id: string;
   curriculumId: string;
@@ -128,7 +124,6 @@ export interface PublicQuestion {
   verificationStatus: VerificationStatus;
   publicationStatus: PublicationStatus;
   isOriginalUserPdf?: boolean;
-  // User-specific status for list previews (never leaks correctAnswer)
   userStatus?: {
     answered: boolean;
     lastCorrect: boolean | null;
@@ -138,16 +133,39 @@ export interface PublicQuestion {
   };
 }
 
-export interface Topic {
-  id: string;
-  lessonId: string;
-  title: string;
-  learningOutcome: string;
-  keyFacts: string[];
-  keyDates?: Array<{ date: string; event: string }>;
-  sourceDocumentId: string;
-  sourcePageRef: string;
-  coverageStatus: 'sufficient' | 'partial' | 'zero' | 'awaiting_official_book';
+// =========================================================
+// Structured Digital Textbook Content Models
+// =========================================================
+
+export interface TopicContentSection {
+  heading: string;
+  paragraphs: string[];
+  bullets?: string[];
+}
+
+export interface TopicDefinition {
+  term: string;
+  definition: string;
+}
+
+export interface TopicDateEvent {
+  date: string;
+  event: string;
+}
+
+export interface TopicFigure {
+  name: string;
+  role: string;
+}
+
+export interface TopicPlace {
+  name: string;
+  significance: string;
+}
+
+export interface TopicCauseEffect {
+  cause: string;
+  effect: string;
 }
 
 export interface LessonComparisonTable {
@@ -157,12 +175,36 @@ export interface LessonComparisonTable {
   sourcePageRef: string;
 }
 
+export interface Topic {
+  id: string;
+  lessonId: string;
+  order?: number;
+  title: string;
+  estimatedMinutes?: number;
+  intro?: string;
+  learningOutcome: string;
+  sections?: TopicContentSection[];
+  definitions?: TopicDefinition[];
+  keyFacts: string[];
+  keyDates?: TopicDateEvent[];
+  keyFigures?: TopicFigure[];
+  keyPlaces?: TopicPlace[];
+  causeEffect?: TopicCauseEffect[];
+  comparisonTables?: LessonComparisonTable[];
+  rememberPoints?: string[];
+  sourceDocumentId: string;
+  sourcePageRef: string;
+  coverageStatus: 'sufficient' | 'partial' | 'zero' | 'awaiting_official_book';
+  published?: boolean;
+}
+
 export interface Lesson {
   id: string;
   unitId: string;
   order: number;
   title: string;
   summary: string;
+  estimatedMinutes?: number;
   objectives: string[];
   topics: Topic[];
   comparisonTables?: LessonComparisonTable[];
@@ -213,7 +255,7 @@ export interface SourceDocument {
   totalPages: number;
   processedPages: number;
   unreadablePages: number[];
-  sourcePriority: number; // 1 = highest authority
+  sourcePriority: number;
   status: SourceDocStatus;
   officialUrl?: string;
   notes: string;
@@ -243,10 +285,10 @@ export interface QuestionAttempt {
   lessonId: string;
   unitId: string;
   topicId: string;
-  context: 'practice' | 'exam' | 'mistakes_retry' | 'revision';
+  context: 'practice' | 'exam' | 'mistakes_retry' | 'revision' | 'topic_practice';
   examAttemptId?: string;
   studentAnswer: string | boolean | string[] | Record<string, string>;
-  isCorrect: boolean | null; // null for essays (formative rubric review only)
+  isCorrect: boolean | null;
   hintUsed: boolean;
   explanationViewed: boolean;
   timeSpentSeconds: number;
@@ -279,6 +321,44 @@ export interface EssayEvaluationResult {
   disclaimer: string;
 }
 
+export type TopicLearningState =
+  | 'not_started'
+  | 'studying'
+  | 'content_completed'
+  | 'practice_completed'
+  | 'needs_revision'
+  | 'mastered';
+
+export interface TopicStudyStateRecord {
+  userId: string;
+  topicId: string;
+  lessonId: string;
+  unitId: string;
+  startedAt: string;
+  lastStudiedAt: string;
+  contentCompletedAt?: string | null;
+}
+
+export interface TopicMasteryRecord {
+  topicId: string;
+  lessonId: string;
+  unitId: string;
+  learningState: TopicLearningState;
+  contentCompleted: boolean;
+  contentCompletedAt: string | null;
+  lastStudiedAt: string | null;
+  attemptsCount: number;
+  independentCorrectCount: number;
+  distinctCorrectQuestionIds: string[];
+  hasAnalyticalCorrect: boolean;
+  accuracyPercent: number;
+  masteryLevel: 'not_started' | 'learning' | 'practicing' | 'mastered' | 'needs_revision';
+  streak: number;
+  intervalDays: number;
+  nextReviewAt: string | null;
+  lastAttemptAt: string | null;
+}
+
 export interface PracticeFeedbackResponse {
   attempt: QuestionAttempt;
   isCorrect: boolean | null;
@@ -298,27 +378,12 @@ export interface PracticeFeedbackResponse {
   similarQuestionId?: string;
 }
 
-export interface TopicMasteryRecord {
-  topicId: string;
-  lessonId: string;
-  unitId: string;
-  attemptsCount: number;
-  independentCorrectCount: number;
-  distinctCorrectQuestionIds: string[];
-  hasAnalyticalCorrect: boolean;
-  accuracyPercent: number;
-  masteryLevel: 'not_started' | 'learning' | 'practicing' | 'mastered' | 'needs_revision';
-  streak: number;
-  intervalDays: number;
-  nextReviewAt: string | null;
-  lastAttemptAt: string | null;
-}
-
 export interface PracticeSession {
   id: string;
   userId: string;
   lessonId?: string;
   unitId?: string;
+  topicId?: string;
   mode: 'lesson' | 'mistakes' | 'revision' | 'bookmarks' | 'topic';
   questionIds: string[];
   currentIndex: number;
@@ -356,7 +421,7 @@ export interface ExamAttempt {
   title: string;
   examType: ExamConfig['examType'];
   config: ExamConfig;
-  questionIds: string[]; // Fixed order for this attempt
+  questionIds: string[];
   answers: Record<string, string | boolean | string[] | Record<string, string>>;
   flaggedIds: string[];
   status: 'in_progress' | 'submitted' | 'expired';
@@ -371,6 +436,7 @@ export interface ExamResultQuestionReview {
   questionId: string;
   unitId: string;
   lessonId: string;
+  topicId: string;
   type: QuestionType;
   prompt: string;
   sourcePageRef: string;
@@ -392,8 +458,10 @@ export interface ExamResultSummary {
   essayAnswered: number;
   objectiveScorePercent: number;
   byUnit: Array<{ unitId: string; unitTitle: string; total: number; correct: number; percent: number }>;
+  byTopic: Array<{ topicId: string; topicTitle: string; total: number; correct: number; percent: number }>;
   byType: Array<{ type: QuestionType; total: number; correct: number; percent: number }>;
   weakLessonIds: string[];
+  weakTopicIds: string[];
   reviews: ExamResultQuestionReview[];
 }
 
@@ -413,6 +481,7 @@ export interface MistakeItem {
 
 export interface UserProfile {
   id: string;
+  email?: string;
   displayName: string;
   role: 'student' | 'admin';
   isDemo: boolean;
@@ -421,18 +490,20 @@ export interface UserProfile {
   createdAt: string;
 }
 
-export interface LearningEvent {
+export interface LearningActivityEvent {
   id: string;
   userId: string;
   eventType:
+    | 'topic_started'
+    | 'topic_content_completed'
     | 'question_answered'
+    | 'topic_practice_completed'
     | 'lesson_practice_completed'
     | 'lesson_mastered'
     | 'unit_exam_completed'
     | 'semester_exam_completed'
     | 'revision_session_completed';
   payload: Record<string, unknown>;
-  forwardedToMada: boolean;
   createdAt: string;
 }
 
@@ -456,6 +527,10 @@ export interface DashboardSummary {
   totalOriginalQuestions: number;
   totalAdditionalQuestions: number;
   totalAssessmentQuestions: number;
+  totalTopicsCount: number;
+  studiedTopicsCount: number;
+  contentCompletedTopicsCount: number;
+  masteredTopicsCount: number;
   answeredUniqueCount: number;
   totalAttemptsCount: number;
   overallAccuracyPercent: number;
@@ -464,12 +539,25 @@ export interface DashboardSummary {
   mistakesOpenCount: number;
   bookmarksCount: number;
   dueRevisionCount: number;
+  lastStudied: {
+    lessonId: string;
+    lessonTitle: string;
+    topicId: string;
+    topicTitle: string;
+    unitOrder: number;
+    lessonOrder: number;
+    lastStudiedAt: string;
+    contentCompleted: boolean;
+  } | null;
   units: Array<{
     id: string;
     order: number;
     title: string;
     totalLessons: number;
     completedLessons: number;
+    totalTopics: number;
+    contentCompletedTopics: number;
+    masteredTopics: number;
     totalQuestions: number;
     answeredQuestions: number;
     accuracyPercent: number;
@@ -480,6 +568,8 @@ export interface DashboardSummary {
     title: string;
     answered: number;
     total: number;
+    topicsCompleted: number;
+    topicsTotal: number;
     accuracyPercent: number;
     masteryState: string;
   }>;
@@ -492,10 +582,16 @@ export interface DashboardSummary {
     attemptsCount: number;
   }>;
   recommendedNext: {
-    actionType: 'continue_lesson' | 'review_mistakes' | 'spaced_revision' | 'start_lesson' | 'take_exam';
+    actionType:
+      | 'continue_topic'
+      | 'practice_topic'
+      | 'lesson_assessment'
+      | 'review_mistakes'
+      | 'start_lesson';
     title: string;
     description: string;
-    targetId?: string;
+    lessonId?: string;
+    topicId?: string;
   };
   recentSessions: Array<{
     id: string;
@@ -503,8 +599,8 @@ export interface DashboardSummary {
     date: string;
     answeredCount: number;
     totalCount: number;
-    kind: 'practice' | 'exam';
+    kind: 'topic' | 'practice' | 'exam';
   }>;
   aiAvailable: boolean;
-  madaIntegrationMode: 'standalone_local' | 'connected';
+  storageMode: 'postgres' | 'dev_json' | 'ephemeral_warning';
 }
