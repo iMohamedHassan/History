@@ -1,0 +1,6 @@
+{
+  "name": "مدى أكاديمي — التاريخ الوطني",
+  "description": "منصة تعليمية تعتمد على التعلم بالسؤال أولاً لمادة التاريخ الوطني (الصف الثاني الثانوي — نظام البكالوريا المصرية 2026–2027، الفصل الدراسي الأول).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

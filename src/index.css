@@ -1,0 +1,70 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Cairo", "IBM Plex Sans Arabic", system-ui, sans-serif;
+  --font-sans: "IBM Plex Sans Arabic", "Cairo", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  --color-brand: #134e5e;
+  --color-brand-hover: #0e3d4a;
+  --color-brand-soft: #e6f0f2;
+  --color-accent: #b5652b;
+  --color-accent-hover: #964f1d;
+  --color-surface-light: #ffffff;
+  --color-canvas-light: #f5f7f8;
+  --color-surface-dark: #141e22;
+  --color-canvas-dark: #0d1417;
+}
+
+:root {
+  color-scheme: light;
+  --app-font-scale: 1;
+}
+
+html.dark {
+  color-scheme: dark;
+}
+
+html {
+  font-family: var(--font-sans);
+  font-size: calc(16px * var(--app-font-scale));
+  scroll-behavior: smooth;
+}
+
+body {
+  font-family: var(--font-sans);
+  line-height: 1.65;
+}
+
+h1, h2, h3, .font-display {
+  font-family: var(--font-display);
+  text-wrap: balance;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.bidi-isolate {
+  unicode-bidi: isolate;
+}
+
+/* Smooth reduced-motion support */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Accessible high-contrast focus ring */
+:focus-visible {
+  outline: 2px solid #134e5e;
+  outline-offset: 2px;
+}
+
+html.dark :focus-visible {
+  outline-color: #5eaec2;
+}
