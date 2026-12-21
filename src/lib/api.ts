@@ -22,6 +22,7 @@ import type {
   TopicMasteryRecord,
   TopicStudyStateRecord,
   UserProfile,
+  EssayProgressStats,
 } from '../../shared/types';
 
 const API_BASE = '/api/v1';
@@ -248,6 +249,7 @@ export interface ProgressResponse {
     lessonTitle: string;
     mastery: TopicMasteryRecord;
   }>;
+  essayStats?: EssayProgressStats;
   recentEvents: LearningActivityEvent[];
 }
 

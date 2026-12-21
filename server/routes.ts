@@ -1015,8 +1015,8 @@ export function buildApiRouter(): Router {
     if (type) list = list.filter((q) => q.type === type);
     if (difficulty) list = list.filter((q) => q.difficulty === difficulty);
     if (source === 'original') list = list.filter((q) => q.isOriginalUserPdf);
-    if (source === 'official_textbook') list = list.filter((q) => q.isOfficialTextbookQuestion);
-    if (source === 'additional') list = list.filter((q) => !q.isOriginalUserPdf && !q.isOfficialTextbookQuestion);
+    if (source === 'official_textbook') list = list.filter((q) => q.sourceClassification === 'moe_student_book');
+    if (source === 'additional') list = list.filter((q) => q.sourceClassification === 'derived_supplementary' || q.sourceClassification === 'ai_generated');
     if (source === 'assessment') list = list.filter((q) => q.sourceClassification === 'moe_assessment_book');
     if (search && search.trim()) {
       const needle = normalizeArabic(search.trim());
@@ -1188,10 +1188,43 @@ export function buildApiRouter(): Router {
     let formativeEvaluation;
     if (question.type === 'essay') {
       const text = String(studentAnswer ?? '');
-      if (useAiFeedback && isAiAvailable()) {
-        formativeEvaluation = (await evaluateEssayWithAi(question, text)) ?? evaluateEssayWithRubric(question, text);
+      const wantsAi = useAiFeedback !== false;
+      if (wantsAi && isAiAvailable()) {
+        const aiRes = await evaluateEssayWithAi(question, text);
+        if (aiRes.result) {
+          formativeEvaluation = aiRes.result;
+        } else {
+          // Never silently disguise upstream AI failure as a fake model grade
+          return res.status(502).json({
+            error: aiRes.error,
+            code: 'AI_GRADING_FAILED',
+          });
+        }
       } else {
-        formativeEvaluation = evaluateEssayWithRubric(question, text);
+        const rubricEval = evaluateEssayWithRubric(question, text);
+        const rubricMax = rubricEval.maxScore || 5;
+        const pct = rubricMax > 0 ? rubricEval.formativeScore / rubricMax : 0;
+        const derivedStatus =
+          text.trim().length < 6
+            ? ('insufficient' as const)
+            : pct >= 0.85
+              ? ('correct' as const)
+              : pct > 0
+                ? ('partial' as const)
+                : ('incorrect' as const);
+        formativeEvaluation = {
+          ...rubricEval,
+          status: derivedStatus,
+          score: rubricEval.formativeScore,
+          correctPoints: rubricEval.strengths,
+          missingPoints: rubricEval.gaps,
+          mistakes: [],
+          explanation: rubricEval.structureFeedback,
+          modelAnswer: question.modelAnswerOutline ?? question.explanation,
+          aiError: wantsAi && !isAiAvailable()
+            ? 'خدمة التصحيح الذكي غير مفعلة حالياً (مفتاح الخدمة غير مضبوط)، فتم عرض تقييم محلي وفق معايير التصحيح.'
+            : undefined,
+        };
       }
     }
 
@@ -1268,13 +1301,30 @@ export function buildApiRouter(): Router {
 
     let misconceptionNote: string | undefined;
     if (evalObj.isCorrect === false) {
-      if (question.type === 'mcq' && question.options) {
+      if ((question.type === 'mcq' || question.type === 'source_analysis') && question.options) {
         const picked = question.options.find((o) => o.id === String(studentAnswer));
-        misconceptionNote = picked?.misconception;
+        misconceptionNote = picked?.misconception || question.misconceptionSummary;
+      } else if (question.type === 'true_false') {
+        misconceptionNote = question.misconceptionSummary || question.explanation;
       } else {
         misconceptionNote = question.misconceptionSummary;
       }
     }
+
+    const optionExplanations =
+      question.options && question.options.length > 0
+        ? question.options.map((o) => {
+            const isOptCorrect = o.id === String(question.correctAnswer);
+            return {
+              id: o.id,
+              text: o.text,
+              isCorrect: isOptCorrect,
+              explanation: isOptCorrect
+                ? question.explanation
+                : o.misconception || 'هذا الخيار غير صحيح وفق المحتوى المعتمد للدرس.',
+            };
+          })
+        : undefined;
 
     const similar = store.state.questions.find(
       (q) =>
@@ -1295,6 +1345,7 @@ export function buildApiRouter(): Router {
       conceptNote: question.conceptNote,
       reinforcementNote: question.reinforcementNote,
       misconceptionNote,
+      optionExplanations,
       modelAnswerOutline: question.modelAnswerOutline,
       rubric: question.rubric,
       formativeEvaluation,
@@ -2017,6 +2068,30 @@ export function buildApiRouter(): Router {
         }))
     );
 
+    const gradedEssays = userAttempts.filter((a) => a.formativeFeedback);
+    const byStatus = { correct: 0, partial: 0, incorrect: 0, insufficient: 0 };
+    let pctSum = 0;
+    for (const ea of gradedEssays) {
+      const fb = ea.formativeFeedback!;
+      const maxS = fb.maxScore > 0 ? fb.maxScore : 1;
+      const sc = typeof fb.score === 'number' ? fb.score : fb.formativeScore;
+      pctSum += Math.max(0, Math.min(100, (sc / maxS) * 100));
+      if (fb.status && fb.status in byStatus) {
+        byStatus[fb.status]++;
+      } else if (sc / maxS >= 0.85) {
+        byStatus.correct++;
+      } else if (sc > 0) {
+        byStatus.partial++;
+      } else {
+        byStatus.insufficient++;
+      }
+    }
+    const essayStats = {
+      gradedCount: gradedEssays.length,
+      avgScorePercent: gradedEssays.length > 0 ? Math.round(pctSum / gradedEssays.length) : 0,
+      byStatus,
+    };
+
     res.json({
       semesterFilter: semFilter ?? 'all',
       totalAttempts: userAttempts.length,
@@ -2034,6 +2109,7 @@ export function buildApiRouter(): Router {
       byUnit,
       byLesson,
       byType,
+      essayStats,
       strongTopics: topicList
         .filter((t) => t.mastery.attemptsCount > 0 && t.mastery.accuracyPercent >= 75)
         .sort((a, b) => b.mastery.accuracyPercent - a.mastery.accuracyPercent)

@@ -335,11 +335,21 @@ export interface EssayCriterionResult {
   met: boolean;
 }
 
+export type EssayGradingStatus = 'correct' | 'partial' | 'incorrect' | 'insufficient';
+
 export interface EssayEvaluationResult {
   source: 'rubric_heuristic' | 'gemini_source_bounded';
   isOfficialGrade: false;
   formativeScore: number;
   maxScore: number;
+  status?: EssayGradingStatus;
+  score?: number;
+  correctPoints?: string[];
+  missingPoints?: string[];
+  mistakes?: string[];
+  explanation?: string;
+  modelAnswer?: string;
+  aiError?: string;
   confidence: 'high' | 'medium' | 'low';
   needsHumanReview: boolean;
   criteria: EssayCriterionResult[];
@@ -347,6 +357,24 @@ export interface EssayEvaluationResult {
   gaps: string[];
   structureFeedback: string;
   disclaimer: string;
+}
+
+export interface EssayProgressStats {
+  gradedCount: number;
+  avgScorePercent: number;
+  byStatus: {
+    correct: number;
+    partial: number;
+    incorrect: number;
+    insufficient: number;
+  };
+}
+
+export interface OptionExplanationItem {
+  id: string;
+  text: string;
+  isCorrect: boolean;
+  explanation: string;
 }
 
 export type TopicLearningState =
@@ -397,6 +425,7 @@ export interface PracticeFeedbackResponse {
   conceptNote: string;
   reinforcementNote: string;
   misconceptionNote?: string;
+  optionExplanations?: OptionExplanationItem[];
   modelAnswerOutline?: string;
   rubric?: RubricCriterion[];
   formativeEvaluation?: EssayEvaluationResult;

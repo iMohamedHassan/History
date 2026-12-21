@@ -229,8 +229,8 @@ export function QuestionBankView({ curriculum, onPracticeQuestion }: QuestionBan
             <option value="">كل المصادر</option>
             <option value="original">أسئلة الملف التكميلي الأصلية (ف1)</option>
             <option value="official_textbook">كتاب الطالب الرسمي (ف2)</option>
+            <option value="assessment">كتاب الأداءات والتقييمات الرسمي (ف1)</option>
             <option value="additional">أسئلة إضافية مستخلصة</option>
-            <option value="assessment">كتاب التقييمات الرسمي (بانتظار الرفع)</option>
           </select>
 
           <select

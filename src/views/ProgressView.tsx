@@ -202,6 +202,55 @@ export function ProgressView({ onOpenTopic }: ProgressViewProps) {
             </section>
           </div>
 
+          {/* Essay Evaluations Summary */}
+          {data.essayStats && (
+            <section className="bg-white dark:bg-[#141e22] rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <div>
+                  <h2 className="font-display font-bold text-lg text-slate-900 dark:text-white">
+                    تقييمات الأسئلة المقالية
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    نتائج التصحيح التكويني الاسترشادي للأسئلة المقالية منفصلة عن الدقة الموضوعية.
+                  </p>
+                </div>
+                {data.essayStats.gradedCount > 0 && (
+                  <div className="font-mono text-lg font-bold tabular-nums text-[#134e5e] dark:text-[#7ac2d4]">
+                    متوسط التقييم: {data.essayStats.avgScorePercent}%
+                  </div>
+                )}
+              </div>
+              {data.essayStats.gradedCount === 0 ? (
+                <p className="text-sm text-slate-500 dark:text-slate-400">
+                  لم تقم بتصحيح أي سؤال مقالي بعد في هذا النطاق.
+                </p>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-center text-xs sm:text-sm">
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/50">
+                    <div className="text-slate-500 dark:text-slate-400">المصححة</div>
+                    <div className="font-mono font-bold text-lg text-slate-900 dark:text-white mt-0.5">{data.essayStats.gradedCount}</div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/20">
+                    <div className="text-emerald-800 dark:text-emerald-300">صحيحة بالكامل</div>
+                    <div className="font-mono font-bold text-lg text-emerald-700 dark:text-emerald-400 mt-0.5">{data.essayStats.byStatus.correct}</div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/20">
+                    <div className="text-amber-800 dark:text-amber-300">صحيحة جزئياً</div>
+                    <div className="font-mono font-bold text-lg text-amber-700 dark:text-amber-400 mt-0.5">{data.essayStats.byStatus.partial}</div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-rose-50/70 dark:bg-rose-950/20">
+                    <div className="text-rose-800 dark:text-rose-300">خاطئة</div>
+                    <div className="font-mono font-bold text-lg text-rose-700 dark:text-rose-400 mt-0.5">{data.essayStats.byStatus.incorrect}</div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-800/70">
+                    <div className="text-slate-600 dark:text-slate-300">غير كافية</div>
+                    <div className="font-mono font-bold text-lg text-slate-700 dark:text-slate-200 mt-0.5">{data.essayStats.byStatus.insufficient}</div>
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+
           {/* Strong vs Weak Topics */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <section className="bg-white dark:bg-[#141e22] rounded-2xl border border-slate-200 dark:border-slate-800 p-5">

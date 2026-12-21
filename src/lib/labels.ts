@@ -111,6 +111,13 @@ export const LEARNING_STATE_LABELS: Record<string, string> = {
   mastered: 'مُتقَن',
 };
 
+export const ESSAY_STATUS_LABELS: Record<string, string> = {
+  correct: 'إجابة صحيحة بالكامل',
+  partial: 'إجابة صحيحة جزئياً',
+  incorrect: 'إجابة خاطئة',
+  insufficient: 'إجابة غير كافية',
+};
+
 export const STORAGE_MODE_LABELS: Record<string, string> = {
   postgres: 'قاعدة بيانات PostgreSQL دائمة',
   dev_json: 'تخزين محلي لبيئة التطوير',

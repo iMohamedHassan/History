@@ -1,5 +1,9 @@
 import type { Curriculum, ExamTemplate, Question, Semester, Unit } from '../../shared/types';
 import { INITIAL_CURRICULUM as BASE_CURRICULUM } from './curriculum';
+import { ASSESSMENT_BOOK_U1 } from './assessmentBookU1';
+import { ASSESSMENT_BOOK_U2 } from './assessmentBookU2';
+import { ASSESSMENT_BOOK_U3 } from './assessmentBookU3';
+import { SEM1_GAP_QUESTIONS } from './sem1GapQuestions';
 import { UNIT1_QUESTIONS } from './questionsUnit1';
 import { UNIT2_QUESTIONS } from './questionsUnit2';
 import { UNIT3_QUESTIONS } from './questionsUnit3';
@@ -68,6 +72,10 @@ export const ALL_SEMESTER_1_QUESTIONS: Question[] = [
   ...UNIT1_QUESTIONS,
   ...UNIT2_QUESTIONS,
   ...UNIT3_QUESTIONS,
+  ...ASSESSMENT_BOOK_U1,
+  ...ASSESSMENT_BOOK_U2,
+  ...ASSESSMENT_BOOK_U3,
+  ...SEM1_GAP_QUESTIONS,
 ].map((q) => ({ ...q, semesterId: 'sem1' }));
 
 export const ALL_SEMESTER_2_QUESTIONS: Question[] = [

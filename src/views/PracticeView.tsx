@@ -40,6 +40,7 @@ export function PracticeView({
   const [loadingHint, setLoadingHint] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [aiFailedOfferLocal, setAiFailedOfferLocal] = useState(false);
   const [answeredCount, setAnsweredCount] = useState(session.answeredIds.length);
   const [completed, setCompleted] = useState(false);
   const startTimeRef = useRef<number>(Date.now());
@@ -52,6 +53,7 @@ export function PracticeView({
     setHintText(null);
     setHintUsed(false);
     setError(null);
+    setAiFailedOfferLocal(false);
     startTimeRef.current = Date.now();
   }, [currentQuestion?.id]);
 
@@ -129,11 +131,13 @@ export function PracticeView({
     }
   };
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (forceLocalRubric = false) => {
     if (!hasAnswer() || submitting || feedback) return;
     setSubmitting(true);
     setError(null);
+    setAiFailedOfferLocal(false);
     const spent = Math.round((Date.now() - startTimeRef.current) / 1000);
+    const isEssay = currentQuestion.type === 'essay';
     try {
       const res = await api.submitPracticeAnswer({
         questionId: currentQuestion.id,
@@ -141,6 +145,7 @@ export function PracticeView({
         hintUsed,
         timeSpentSeconds: spent,
         sessionId: session.id,
+        useAiFeedback: isEssay ? !forceLocalRubric : false,
         context:
           session.mode === 'mistakes'
             ? 'mistakes_retry'
@@ -155,6 +160,9 @@ export function PracticeView({
       onRefreshDashboard();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر إرسال الإجابة.');
+      if (isEssay && !forceLocalRubric) {
+        setAiFailedOfferLocal(true);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -306,8 +314,17 @@ export function PracticeView({
         )}
 
         {error && (
-          <div className="mt-4 p-3 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-sm text-red-800 dark:text-red-200">
-            {error}
+          <div className="mt-4 p-3 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-sm text-red-800 dark:text-red-200 space-y-2">
+            <p>{error}</p>
+            {aiFailedOfferLocal && (
+              <button
+                type="button"
+                onClick={() => handleSubmit(true)}
+                className="text-xs font-semibold underline text-red-900 dark:text-red-100"
+              >
+                عرض تقييم محلي وفق معايير التصحيح (بدون ذكاء اصطناعي)
+              </button>
+            )}
           </div>
         )}
 
@@ -316,11 +333,17 @@ export function PracticeView({
           <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
             <button
               type="button"
-              onClick={handleSubmit}
+              onClick={() => handleSubmit(false)}
               disabled={!hasAnswer() || submitting}
               className="px-6 py-3 rounded-xl bg-[#134e5e] hover:bg-[#0e3d4a] text-white text-sm sm:text-base font-display font-bold disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
             >
-              {submitting ? 'جارٍ التصحيح...' : 'تحقق من الإجابة'}
+              {currentQuestion.type === 'essay'
+                ? submitting
+                  ? 'جارٍ التصحيح بالذكاء الاصطناعي...'
+                  : 'تصحيح الإجابة'
+                : submitting
+                  ? 'جارٍ التصحيح...'
+                  : 'تحقق من الإجابة'}
             </button>
 
             <button

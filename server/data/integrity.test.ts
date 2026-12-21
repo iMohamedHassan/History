@@ -48,8 +48,10 @@ test('source manifest accounts for all 6 documents honestly with Part 2 111/114 
   const moeAssess1 = INITIAL_SOURCES.find((s) => s.id === 'src-moe-assessment-book')!;
   assert.equal(moeAssess1.semesterId, 'sem1');
   assert.equal(moeAssess1.totalPages, 88);
-  assert.equal(moeAssess1.processedPages, 0);
-  assert.equal(moeAssess1.status, 'awaiting_upload');
+  assert.equal(moeAssess1.processedPages, 85);
+  assert.deepEqual(moeAssess1.excludedPages, [1, 2, 88]);
+  assert.equal(moeAssess1.status, 'processed');
+  assert.equal(moeAssess1.pages?.length, 88);
 
   const moeBook2 = INITIAL_SOURCES.find((s) => s.id === 'src-moe-student-book-part2')!;
   assert.equal(moeBook2.semesterId, 'sem2');
@@ -65,6 +67,10 @@ test('source manifest accounts for all 6 documents honestly with Part 2 111/114 
 
   // Honest conflict tracking across both semesters
   assert.ok(INITIAL_CONFLICTS.some((c) => c.id === 'cnf-u3l2-fill2-answer-key'));
+  const resolvedAssessConflict = INITIAL_CONFLICTS.find((c) => c.id === 'cnf-missing-moe-assessment');
+  assert.equal(resolvedAssessConflict?.status, 'resolved');
+  assert.ok(INITIAL_CONFLICTS.some((c) => c.id === 'cnf-a1-typo-p50-year'));
+  assert.ok(INITIAL_CONFLICTS.some((c) => c.id === 'cnf-a1-typo-p80-banner'));
   for (const cid of [
     'cnf-p2-ultimatum-date-p58',
     'cnf-p2-oslo-date-p76-77',
@@ -77,10 +83,27 @@ test('source manifest accounts for all 6 documents honestly with Part 2 111/114 
   }
 });
 
-test('Semester 1 preserves all 168 original user-PDF questions + >= 120 additional questions', () => {
+test('Semester 1 preserves 168 originals + 73 official Assessment Book Qs + 143 derived Qs (384 total)', () => {
   const sem1Originals = ALL_SEMESTER_1_QUESTIONS.filter((q) => q.isOriginalUserPdf);
+  const sem1Assess = ALL_SEMESTER_1_QUESTIONS.filter((q) => q.sourceClassification === 'moe_assessment_book');
+  const sem1Derived = ALL_SEMESTER_1_QUESTIONS.filter((q) => q.sourceClassification === 'derived_supplementary');
   assert.equal(sem1Originals.length, 168);
-  assert.equal(ALL_SEMESTER_1_QUESTIONS.length, 288);
+  assert.equal(sem1Assess.length, 73);
+  assert.equal(sem1Derived.length, 143);
+  assert.equal(ALL_SEMESTER_1_QUESTIONS.length, 384);
+  assert.equal(ALL_SEMESTER_2_QUESTIONS.length, 76);
+  assert.equal(ALL_INITIAL_QUESTIONS.length, 460);
+
+  // Verify no fabricated printed answer key claim on Assessment Book items
+  for (const q of sem1Assess) {
+    assert.equal(q.sourceDocumentId, 'src-moe-assessment-book');
+    assert.equal(q.isOfficialTextbookQuestion, true);
+    assert.notEqual(q.answerProvenance, 'moe_printed_key', `${q.id} must not claim a printed answer key`);
+    assert.ok(q.sourcePageRef.trim().length > 0, `${q.id} must cite printed page reference`);
+    if (q.type === 'mcq') {
+      assert.equal(q.options?.length, 4, `${q.id} MCQ must have 4 options`);
+    }
+  }
 
   const sem1Lessons = INITIAL_SEMESTERS.find((s) => s.id === 'sem1')!.units.flatMap((u) => u.lessons);
   for (const lesson of sem1Lessons) {
@@ -93,9 +116,20 @@ test('Semester 1 preserves all 168 original user-PDF questions + >= 120 addition
     for (const mcq of lOrig.filter((q) => q.type === 'mcq')) {
       assert.equal(mcq.options?.length, 4, `${mcq.id} must have 4 options`);
     }
-    const lExtra = ALL_SEMESTER_1_QUESTIONS.filter((q) => !q.isOriginalUserPdf && q.lessonId === lesson.id);
-    assert.ok(lExtra.length >= 10, `Lesson ${lesson.id} needs >= 10 extra questions, got ${lExtra.length}`);
+    const lTotal = ALL_SEMESTER_1_QUESTIONS.filter((q) => q.lessonId === lesson.id);
+    assert.ok(lTotal.length >= 25, `Lesson ${lesson.id} expected >= 25 questions, got ${lTotal.length}`);
+    const lAssess = sem1Assess.filter((q) => q.lessonId === lesson.id);
+    assert.ok(lAssess.length >= 5, `Lesson ${lesson.id} expected >= 5 official Assessment Book Qs, got ${lAssess.length}`);
   }
+
+  // Verify Constitution 2014 (u1-l1-t2) has thorough multi-format coverage
+  const constQs = ALL_SEMESTER_1_QUESTIONS.filter((q) => q.topicId === 'u1-l1-t2');
+  assert.ok(constQs.length >= 12, `u1-l1-t2 expected >= 12 questions, got ${constQs.length}`);
+  assert.ok(constQs.some((q) => q.type === 'mcq'));
+  assert.ok(constQs.some((q) => q.type === 'true_false'));
+  assert.ok(constQs.some((q) => q.type === 'fill_blank'));
+  assert.ok(constQs.some((q) => q.type === 'short_answer'));
+  assert.ok(constQs.some((q) => q.type === 'essay'));
 });
 
 test('exact PDF page 18 objective answer keys match every original Semester 1 MCQ and True/False question', () => {

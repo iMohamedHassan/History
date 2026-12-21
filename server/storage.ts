@@ -16,6 +16,7 @@ import type {
   UserProfile,
 } from '../shared/types';
 import {
+  ALL_SEMESTER_1_QUESTIONS,
   ALL_SEMESTER_2_QUESTIONS,
   INITIAL_CONFLICTS,
   INITIAL_EXAM_TEMPLATES,
@@ -60,7 +61,7 @@ export interface DataStoreSchema {
   settings: Record<string, { theme?: 'light' | 'dark'; fontScale?: number; highContrast?: boolean }>;
 }
 
-export const CURRENT_SCHEMA_VERSION = 3;
+export const CURRENT_SCHEMA_VERSION = 4;
 
 export function migrateStore(raw: Record<string, unknown>): DataStoreSchema | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -92,6 +93,9 @@ export function migrateStore(raw: Record<string, unknown>): DataStoreSchema | nu
     }
     const seedSrc = INITIAL_SOURCES.find((init) => init.id === s.id);
     if (s.id === 'src-moe-student-book' && s.processedPages === 0 && seedSrc) {
+      return structuredClone(seedSrc);
+    }
+    if (s.id === 'src-moe-assessment-book' && s.processedPages === 0 && seedSrc) {
       return structuredClone(seedSrc);
     }
     return {
@@ -180,17 +184,24 @@ export function migrateStore(raw: Record<string, unknown>): DataStoreSchema | nu
     semesterId: q.semesterId ?? unitSemMap.get(q.unitId) ?? (q.unitId.startsWith('s2-') ? 'sem2' : 'sem1'),
   }));
   const existingQIds = new Set(mergedQuestions.map((q) => q.id));
-  for (const q of ALL_SEMESTER_2_QUESTIONS) {
+  for (const q of [...ALL_SEMESTER_1_QUESTIONS, ...ALL_SEMESTER_2_QUESTIONS]) {
     if (!existingQIds.has(q.id)) {
       mergedQuestions.push(structuredClone(q));
+      existingQIds.add(q.id);
     }
   }
 
   // Merge missing conflicts & exam templates without overwriting existing ones
-  const existingConflicts: SourceConflict[] = (parsed.conflicts ?? []).map((c) => ({
-    ...c,
-    semesterId: c.semesterId ?? (c.lessonId?.startsWith('s2-') ? 'sem2' : 'sem1'),
-  }));
+  const existingConflicts: SourceConflict[] = (parsed.conflicts ?? []).map((c) => {
+    if (c.id === 'cnf-missing-moe-assessment' && c.status === 'deferred_until_moe_upload') {
+      const resolvedSeed = INITIAL_CONFLICTS.find((init) => init.id === c.id);
+      if (resolvedSeed) return structuredClone(resolvedSeed);
+    }
+    return {
+      ...c,
+      semesterId: c.semesterId ?? (c.lessonId?.startsWith('s2-') ? 'sem2' : 'sem1'),
+    };
+  });
   const conflictIdSet = new Set(existingConflicts.map((c) => c.id));
   for (const seedC of INITIAL_CONFLICTS) {
     if (!conflictIdSet.has(seedC.id)) {

@@ -408,3 +408,135 @@ export function s2DerivedQ(i: Sem2QuestionInput): Question {
     updatedAt: NOW,
   };
 }
+
+export interface Sem1AssessmentInput {
+  id: string;
+  unitId: string;
+  lessonId: string;
+  topicId: string;
+  orderInLesson?: number;
+  type: Question['type'];
+  prompt: string;
+  sourceContext?: string;
+  options?: QuestionOption[];
+  chronologyItems?: string[];
+  matchingPairs?: MatchingPair[];
+  correctAnswer: Question['correctAnswer'];
+  acceptedAnswers?: string[];
+  hint: string;
+  explanation: string;
+  conceptNote: string;
+  reinforcementNote: string;
+  misconceptionSummary?: string;
+  modelAnswerOutline?: string;
+  rubric?: RubricCriterion[];
+  difficulty: Difficulty;
+  skill: CognitiveSkill;
+  pdfPageIndex: number;
+  periodLabel?: string;
+  needsReviewReason?: string;
+}
+
+/**
+ * Verbatim question extracted from the official MOE Performance & Assessment Book
+ * (EgyptianHistory-Ar-EB-Assessments-1.pdf, 88 pages, Semester 1).
+ * The official Assessment Book contains NO printed answer key, so answers are honestly
+ * labeled 'derived_from_moe_student_book' (or 'generated_suggestion_rubric' for essays).
+ */
+export function moeAssessmentQ(i: Sem1AssessmentInput): Question {
+  const isEssay = i.type === 'essay';
+  const pageRef = i.periodLabel
+    ? `كتاب الأداءات والتقييمات ص ${i.pdfPageIndex} (${i.periodLabel})`
+    : `كتاب الأداءات والتقييمات ص ${i.pdfPageIndex}`;
+  return {
+    id: i.id,
+    curriculumId: 'eg-bac-g11-s1-hist-2026',
+    semesterId: 'sem1',
+    unitId: i.unitId,
+    lessonId: i.lessonId,
+    topicId: i.topicId,
+    orderInLesson: i.orderInLesson,
+    type: i.type,
+    prompt: i.prompt,
+    originalText: i.prompt,
+    sourceContext: i.sourceContext,
+    options: i.options,
+    chronologyItems: i.chronologyItems,
+    matchingPairs: i.matchingPairs,
+    correctAnswer: i.correctAnswer,
+    acceptedAnswers: i.acceptedAnswers,
+    hint: i.hint,
+    explanation: i.explanation,
+    conceptNote: i.conceptNote,
+    reinforcementNote: i.reinforcementNote,
+    misconceptionSummary: i.misconceptionSummary,
+    modelAnswerOutline: i.modelAnswerOutline,
+    rubric: i.rubric,
+    difficulty: i.difficulty,
+    skill: i.skill,
+    sourceClassification: 'moe_assessment_book',
+    sourceDocumentId: 'src-moe-assessment-book',
+    sourcePageRef: pageRef,
+    pdfPageIndex: i.pdfPageIndex,
+    answerProvenance: isEssay ? 'generated_suggestion_rubric' : 'derived_from_moe_student_book',
+    verificationStatus: i.needsReviewReason ? 'conflict_flagged' : isEssay ? 'needs_review' : 'verified',
+    publicationStatus: 'published',
+    isOriginalUserPdf: false,
+    isOfficialTextbookQuestion: true,
+    needsReviewReason:
+      i.needsReviewReason ??
+      (isEssay
+        ? 'كتاب الأداءات والتقييمات الرسمي لا يتضمن نموذج إجابة مطبوعاً؛ الإجابة النموذجية ومعايير التصحيح مقترحة ومستمدة من محتوى المنهج.'
+        : undefined),
+    createdAt: '2026-12-21T02:00:00Z',
+    updatedAt: '2026-12-21T02:00:00Z',
+  };
+}
+
+/**
+ * Targeted supplementary question filling content gaps inside Semester 1 topics
+ * (e.g., Constitution 2014 details, thin topics, True/False with correction).
+ * Strictly tagged 'derived_supplementary' — never attributed to the Ministry Assessment Book.
+ */
+export function sem1GapQ(i: Sem1AssessmentInput): Question {
+  const isEssay = i.type === 'essay';
+  return {
+    id: i.id,
+    curriculumId: 'eg-bac-g11-s1-hist-2026',
+    semesterId: 'sem1',
+    unitId: i.unitId,
+    lessonId: i.lessonId,
+    topicId: i.topicId,
+    orderInLesson: i.orderInLesson,
+    type: i.type,
+    prompt: i.prompt,
+    originalText: i.prompt,
+    sourceContext: i.sourceContext,
+    options: i.options,
+    chronologyItems: i.chronologyItems,
+    matchingPairs: i.matchingPairs,
+    correctAnswer: i.correctAnswer,
+    acceptedAnswers: i.acceptedAnswers,
+    hint: i.hint,
+    explanation: i.explanation,
+    conceptNote: i.conceptNote,
+    reinforcementNote: i.reinforcementNote,
+    misconceptionSummary: i.misconceptionSummary,
+    modelAnswerOutline: i.modelAnswerOutline,
+    rubric: i.rubric,
+    difficulty: i.difficulty,
+    skill: i.skill,
+    sourceClassification: 'derived_supplementary',
+    sourceDocumentId: 'src-user-supplementary',
+    sourcePageRef: `مُشتق من الملف التكميلي ص ${i.pdfPageIndex}`,
+    pdfPageIndex: i.pdfPageIndex,
+    answerProvenance: isEssay ? 'generated_suggestion_rubric' : 'derived_from_user_pdf_text',
+    verificationStatus: 'verified',
+    publicationStatus: 'published',
+    isOriginalUserPdf: false,
+    isOfficialTextbookQuestion: false,
+    createdAt: '2026-12-21T02:00:00Z',
+    updatedAt: '2026-12-21T02:00:00Z',
+  };
+}
+
