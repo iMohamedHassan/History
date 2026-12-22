@@ -1,13 +1,20 @@
 import {
+  ArrowDown,
   ArrowLeft,
   ArrowRight,
   BookOpen,
-  CheckCircle2,
+  BookOpenCheck,
+  Check,
   ClipboardCheck,
   Clock,
+  Flag,
+  GitBranch,
   Play,
+  Target,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import type { SemesterId } from '../../shared/types';
+import { ScrollReveal } from '../components/ScrollReveal';
 import { api, ApiError, type LessonDetailResponse } from '../lib/api';
 import { formatDateAr, LEARNING_STATE_LABELS } from '../lib/labels';
 
@@ -18,6 +25,7 @@ interface LessonHomeViewProps {
   onOpenTopic: (topicId: string) => void;
   onStartTopicPractice: (lessonId: string, topicId: string, label: string) => void;
   onStartLessonPractice: (lessonId: string, label: string) => void;
+  onOpenSolvedLesson: (semesterId: SemesterId, unitId: string, lessonId: string) => void;
   onStartLessonExam: (lessonId: string, title: string) => void;
 }
 
@@ -37,6 +45,7 @@ export function LessonHomeView({
   onOpenTopic,
   onStartTopicPractice,
   onStartLessonPractice,
+  onOpenSolvedLesson,
   onStartLessonExam,
 }: LessonHomeViewProps) {
   const [data, setData] = useState<LessonDetailResponse | null>(null);
@@ -149,6 +158,14 @@ export function LessonHomeView({
             )}
             <button
               type="button"
+              onClick={() => onOpenSolvedLesson(semester?.id ?? unit.semesterId, unit.id, lesson.id)}
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/35 dark:hover:bg-emerald-950/55 border border-emerald-300 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200 text-sm font-semibold transition-colors whitespace-nowrap"
+            >
+              <BookOpenCheck className="w-4 h-4" />
+              <span>الأسئلة المحلولة للدرس ({stats.totalQuestions})</span>
+            </button>
+            <button
+              type="button"
               onClick={() => onStartLessonExam(lesson.id, `تقييم درس: ${lesson.title}`)}
               className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border border-[#134e5e] dark:border-[#5eaec2] text-[#134e5e] dark:text-[#5eaec2] hover:bg-[#e6f0f2] dark:hover:bg-[#1f343c] text-sm font-semibold transition-colors whitespace-nowrap"
             >
@@ -209,27 +226,49 @@ export function LessonHomeView({
         </div>
       </header>
 
-      {/* Learning Objectives */}
-      <section className="bg-white dark:bg-[#141e22] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-3">
-        <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">أهداف الدرس</h2>
-        <ul className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-          {lesson.objectives.map((obj, idx) => (
-            <li key={idx} className="flex items-start gap-2.5 text-sm text-slate-700 dark:text-slate-200 leading-6">
-              <CheckCircle2 className="w-4 h-4 text-[#134e5e] dark:text-[#5eaec2] shrink-0 mt-1" />
-              <span>{obj}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
+      {/* Learning Objectives as Visual Cards */}
+      <ScrollReveal variant="fade-up">
+        <section className="bg-white dark:bg-[#141e22] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-4">
+          <div className="flex items-center gap-2 text-[#134e5e] dark:text-[#6cb8cb]">
+            <Target className="w-5 h-5" />
+            <h2 className="text-base sm:text-lg font-display font-bold text-slate-900 dark:text-white">
+              ماذا ستتعلم في هذا الدرس؟
+            </h2>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {lesson.objectives.map((obj, idx) => (
+              <div
+                key={idx}
+                className="flex items-start gap-3 p-3.5 rounded-xl bg-[#f4f8f9] dark:bg-[#0f191d] border border-[#cde0e5] dark:border-[#243f4a]"
+              >
+                <span className="w-7 h-7 rounded-lg bg-[#134e5e] text-white font-mono text-xs font-bold flex items-center justify-center shrink-0 tabular-nums mt-0.5">
+                  {idx + 1}
+                </span>
+                <div className="space-y-0.5 min-w-0">
+                  <div className="text-[11px] font-bold text-[#964f1d] dark:text-[#e59862]">
+                    الهدف {idx + 1}
+                  </div>
+                  <p className="text-sm text-slate-800 dark:text-slate-100 leading-6">{obj}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      </ScrollReveal>
 
-      {/* Ordered Topics List (Primary Learning Path) */}
+      {/* Visual Lesson Roadmap Flowchart (replaces flat list) */}
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-xl font-display font-bold text-slate-900 dark:text-white">موضوعات الدرس بالترتيب</h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              ادرس كل موضوع بالترتيب ثم أجب عن أسئلته الخاصة قبل الانتقال للتقييم الشامل.
-            </p>
+          <div className="flex items-center gap-2">
+            <GitBranch className="w-5 h-5 text-[#134e5e] dark:text-[#6cb8cb]" />
+            <div>
+              <h2 className="text-xl font-display font-bold text-slate-900 dark:text-white">
+                خريطة مسار الدرس
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                اتبع الخطوات بالترتيب: افهم المخطط، ثم تدرّب، ثم انتقل للمحطة التالية حتى التقييم النهائي.
+              </p>
+            </div>
           </div>
           <button
             type="button"
@@ -240,66 +279,205 @@ export function LessonHomeView({
           </button>
         </div>
 
-        <ol className="space-y-3">
-          {lesson.topics.map((topic, idx) => (
-            <li
-              key={topic.id}
-              className="bg-white dark:bg-[#141e22] border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:border-[#134e5e]/50 dark:hover:border-[#5eaec2]/50 transition-colors"
-            >
-              <div className="flex items-start gap-4 min-w-0">
-                <div className="w-9 h-9 rounded-lg bg-[#e6f0f2] dark:bg-[#1f343c] text-[#134e5e] dark:text-[#6cb8cb] font-mono font-bold text-sm flex items-center justify-center shrink-0">
-                  {idx + 1}
-                </div>
-                <div className="min-w-0 space-y-1">
-                  <button
-                    type="button"
-                    onClick={() => onOpenTopic(topic.id)}
-                    className="text-right font-display font-bold text-base text-slate-900 dark:text-white hover:text-[#134e5e] dark:hover:text-[#5eaec2] transition-colors"
-                  >
-                    {topic.title}
-                  </button>
-                  <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-6">
-                    {topic.learningOutcome}
-                  </p>
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs pt-0.5">
-                    <span className={`font-semibold ${STATE_STYLE[topic.mastery.learningState] ?? ''}`}>
-                      {LEARNING_STATE_LABELS[topic.mastery.learningState] ?? topic.mastery.learningState}
-                    </span>
-                    <span className="text-slate-500 dark:text-slate-400">
-                      نحو {topic.estimatedMinutes ?? 5} دقائق
-                    </span>
-                    <span className="text-slate-500 dark:text-slate-400">
-                      {topic.questionCount} سؤالاً خاصاً بالموضوع
-                    </span>
-                    {topic.mastery.attemptsCount > 0 && (
-                      <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
-                        دقة {topic.mastery.accuracyPercent}%
+        {/* Mini horizontal step overview */}
+        {lesson.topics.length > 0 && (
+          <div className="bg-white dark:bg-[#141e22] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 overflow-x-auto">
+            <div className="flex items-start min-w-[320px]">
+              {lesson.topics.map((topic, idx) => {
+                const isMastered = topic.mastery.learningState === 'mastered';
+                const isDone = topic.mastery.contentCompleted;
+                const isNext = nextStudyTopic?.id === topic.id;
+                return (
+                  <div key={topic.id} className="contents">
+                    <button
+                      type="button"
+                      onClick={() => onOpenTopic(topic.id)}
+                      title={topic.title}
+                      className="flex flex-col items-center gap-1.5 group shrink-0 w-10 sm:w-24"
+                    >
+                      <span
+                        className={`w-9 h-9 rounded-full border-2 font-mono text-xs font-bold flex items-center justify-center transition-colors ${
+                          isMastered || isDone
+                            ? 'bg-emerald-600 border-emerald-600 text-white'
+                            : isNext
+                              ? 'bg-[#134e5e] border-[#134e5e] text-white ring-4 ring-[#134e5e]/15 dark:ring-[#5eaec2]/20'
+                              : 'bg-slate-50 border-slate-300 text-slate-600 dark:bg-[#0d1417] dark:border-slate-600 dark:text-slate-300 group-hover:border-[#134e5e]'
+                        }`}
+                      >
+                        {isMastered || isDone ? <Check className="w-4 h-4" /> : idx + 1}
                       </span>
-                    )}
+                      <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300 max-w-[92px] truncate hidden sm:block">
+                        {topic.title}
+                      </span>
+                    </button>
+                    <div
+                      className={`h-0.5 flex-1 mt-[17px] mx-1 rounded-full ${
+                        isDone || isMastered
+                          ? 'bg-emerald-500'
+                          : 'bg-slate-200 dark:bg-slate-700'
+                      }`}
+                      aria-hidden="true"
+                    />
+                  </div>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => onStartLessonExam(lesson.id, `تقييم درس: ${lesson.title}`)}
+                className="flex flex-col items-center gap-1.5 shrink-0 w-10 sm:w-24 group"
+                title="التقييم الشامل"
+              >
+                <span className="w-9 h-9 rounded-full border-2 border-[#b5652b] bg-[#fdf3ea] dark:bg-[#2b1f15] text-[#964f1d] dark:text-[#e59862] flex items-center justify-center group-hover:bg-[#b5652b] group-hover:text-white transition-colors">
+                  <Flag className="w-4 h-4" />
+                </span>
+                <span className="text-[11px] font-medium text-[#964f1d] dark:text-[#e59862] hidden sm:block">
+                  التقييم
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Connected Vertical Flowchart Nodes */}
+        <ol className="space-y-0">
+          {lesson.topics.map((topic, idx) => {
+            const isMastered = topic.mastery.learningState === 'mastered';
+            const isDone = topic.mastery.contentCompleted;
+            const isNext = nextStudyTopic?.id === topic.id && !isDone;
+            return (
+              <li key={topic.id} className="flex items-stretch gap-3 sm:gap-4">
+                {/* Flowchart Track Column */}
+                <div className="flex flex-col items-center shrink-0 pt-4">
+                  <div
+                    className={`w-10 h-10 rounded-xl border-2 font-mono font-bold text-sm flex items-center justify-center shrink-0 ${
+                      isMastered || isDone
+                        ? 'bg-emerald-600 border-emerald-600 text-white'
+                        : isNext
+                          ? 'bg-[#134e5e] border-[#134e5e] text-white'
+                          : 'bg-[#e6f0f2] border-[#b7d1d8] text-[#134e5e] dark:bg-[#1f343c] dark:border-[#365661] dark:text-[#7ac2d4]'
+                    }`}
+                  >
+                    {isMastered || isDone ? <Check className="w-5 h-5" /> : idx + 1}
+                  </div>
+                  <div className="flex flex-col items-center flex-1 my-1" aria-hidden="true">
+                    <div
+                      className={`w-0.5 flex-1 min-h-[16px] ${
+                        isDone || isMastered
+                          ? 'bg-emerald-500/70'
+                          : 'bg-slate-200 dark:bg-slate-700'
+                      }`}
+                    />
+                    <ArrowDown
+                      className={`w-3.5 h-3.5 -mt-1 ${
+                        isDone || isMastered
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-slate-400 dark:text-slate-600'
+                      }`}
+                    />
                   </div>
                 </div>
-              </div>
 
-              <div className="flex items-center gap-2 shrink-0 pr-13 md:pr-0">
+                {/* Flowchart Topic Card */}
+                <div className="flex-1 min-w-0 pb-4">
+                  <div
+                    className={`bg-white dark:bg-[#141e22] border rounded-2xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 transition-colors ${
+                      isNext
+                        ? 'border-[#134e5e] dark:border-[#5eaec2] shadow-sm'
+                        : isDone || isMastered
+                          ? 'border-emerald-200 dark:border-emerald-800/60'
+                          : 'border-slate-200 dark:border-slate-800 hover:border-[#134e5e]/50 dark:hover:border-[#5eaec2]/50'
+                    }`}
+                  >
+                    <div className="min-w-0 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                        <span className="font-semibold text-[#b5652b] dark:text-[#e59862]">
+                          المحطة {idx + 1}
+                        </span>
+                        <span className={`font-semibold ${STATE_STYLE[topic.mastery.learningState] ?? ''}`}>
+                          {LEARNING_STATE_LABELS[topic.mastery.learningState] ?? topic.mastery.learningState}
+                        </span>
+                        {isNext && (
+                          <span className="font-semibold text-[#134e5e] dark:text-[#7ac2d4]">
+                            · خطوتك الحالية
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onOpenTopic(topic.id)}
+                        className="text-right font-display font-bold text-base sm:text-lg text-slate-900 dark:text-white hover:text-[#134e5e] dark:hover:text-[#5eaec2] transition-colors block"
+                      >
+                        {topic.title}
+                      </button>
+                      <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-6">
+                        {topic.learningOutcome}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs pt-0.5 text-slate-500 dark:text-slate-400">
+                        <span>نحو {topic.estimatedMinutes ?? 5} دقائق</span>
+                        <span>{topic.questionCount} سؤالاً تدريبياً</span>
+                        {topic.mastery.attemptsCount > 0 && (
+                          <span className="font-mono tabular-nums text-slate-700 dark:text-slate-300 font-semibold">
+                            دقة {topic.mastery.accuracyPercent}%
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onOpenTopic(topic.id)}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#134e5e] hover:bg-[#0e3d4a] text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                      >
+                        <BookOpen className="w-3.5 h-3.5" />
+                        <span>{topic.mastery.contentCompleted ? 'مراجعة المخطط' : 'افتح المخطط'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onStartTopicPractice(lesson.id, topic.id, topic.title)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap"
+                      >
+                        <Play className="w-3.5 h-3.5" />
+                        <span>تدريب ({topic.questionCount})</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+
+          {/* Final Flowchart Destination Node: Comprehensive Lesson Exam */}
+          <li className="flex items-stretch gap-3 sm:gap-4">
+            <div className="flex flex-col items-center shrink-0 pt-2">
+              <div className="w-10 h-10 rounded-xl border-2 border-[#b5652b] bg-[#fdf3ea] dark:bg-[#2b1f15] text-[#964f1d] dark:text-[#e59862] flex items-center justify-center shrink-0">
+                <Flag className="w-5 h-5" />
+              </div>
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="rounded-2xl border border-[#edd2b6] dark:border-[#4b3523] bg-[#fdf7f1] dark:bg-[#1f1812] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <div className="text-xs font-semibold text-[#964f1d] dark:text-[#e59862]">
+                    المحطة النهائية
+                  </div>
+                  <div className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-white mt-0.5">
+                    التقييم الشامل للدرس
+                  </div>
+                  <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-0.5">
+                    بعد فهم جميع المخططات والتدريب عليها، اختبر إتقانك الكامل للدرس دون عرض الإجابات أثناء الحل.
+                  </p>
+                </div>
                 <button
                   type="button"
-                  onClick={() => onOpenTopic(topic.id)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#134e5e] hover:bg-[#0e3d4a] text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                  onClick={() => onStartLessonExam(lesson.id, `تقييم درس: ${lesson.title}`)}
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#b5652b] hover:bg-[#964f1d] text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
                 >
-                  <BookOpen className="w-3.5 h-3.5" />
-                  <span>{topic.mastery.contentCompleted ? 'مراجعة الشرح' : 'دراسة الموضوع'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onStartTopicPractice(lesson.id, topic.id, topic.title)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap"
-                >
-                  <Play className="w-3.5 h-3.5" />
-                  <span>تدريب ({topic.questionCount})</span>
+                  <ClipboardCheck className="w-4 h-4" />
+                  <span>ابدأ التقييم</span>
                 </button>
               </div>
-            </li>
-          ))}
+            </div>
+          </li>
         </ol>
       </section>
 

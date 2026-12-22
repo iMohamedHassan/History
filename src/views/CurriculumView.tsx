@@ -1,4 +1,4 @@
-import { BookOpen, ClipboardCheck, Clock, Layers, Search } from 'lucide-react';
+import { ArrowLeft, BookOpen, BookOpenCheck, Check, ClipboardCheck, Clock, Layers, Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { SemesterId } from '../../shared/types';
 import { api, ApiError, type EnrichedCurriculum } from '../lib/api';
@@ -8,6 +8,7 @@ interface CurriculumViewProps {
   onSelectSemester?: (semesterId: SemesterId) => void;
   onOpenLesson: (lessonId: string) => void;
   onOpenQuestionBank: () => void;
+  onOpenSolvedQuestions: (semesterId: SemesterId) => void;
   onStartSemesterExam: (semesterId: SemesterId, title: string) => void;
 }
 
@@ -16,6 +17,7 @@ export function CurriculumView({
   onSelectSemester,
   onOpenLesson,
   onOpenQuestionBank,
+  onOpenSolvedQuestions,
   onStartSemesterExam,
 }: CurriculumViewProps) {
   const [curriculum, setCurriculum] = useState<EnrichedCurriculum | null>(null);
@@ -86,14 +88,24 @@ export function CurriculumView({
             اختر الفصل الدراسي لتصفح وحداته ودروسه المستقلة، ثم ابدأ بدراسة الموضوعات بالترتيب والتطبيق عليها.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onOpenQuestionBank}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#141e22] hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-medium text-slate-700 dark:text-slate-200 shrink-0"
-        >
-          <Search className="w-4 h-4" />
-          <span>تصفح بنك الأسئلة</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => onOpenSolvedQuestions(activeSemesterId)}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/35 dark:hover:bg-emerald-950/55 border border-emerald-300 dark:border-emerald-800 text-sm font-semibold text-emerald-900 dark:text-emerald-200"
+          >
+            <BookOpenCheck className="w-4 h-4" />
+            <span>الأسئلة المحلولة</span>
+          </button>
+          <button
+            type="button"
+            onClick={onOpenQuestionBank}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#141e22] hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-medium text-slate-700 dark:text-slate-200"
+          >
+            <Search className="w-4 h-4" />
+            <span>بنك الأسئلة</span>
+          </button>
+        </div>
       </header>
 
       {/* Prominent Two-Semester Switcher */}
@@ -172,6 +184,45 @@ export function CurriculumView({
                 {unit.title}
               </h2>
               <p className="text-sm text-slate-600 dark:text-slate-300 max-w-3xl">{unit.description}</p>
+            </div>
+
+            {/* Compact visual unit pathway connecting lessons in sequence */}
+            <div className="hidden md:flex items-center gap-2 p-3 rounded-xl bg-white/80 dark:bg-[#141e22] border border-slate-200 dark:border-slate-800 overflow-x-auto">
+              {unit.lessons.map((lesson, idx) => {
+                const isDone = lesson.completionState === 'mastered';
+                const isActive = lesson.completionState === 'in_progress';
+                return (
+                  <div key={lesson.id} className="flex items-center gap-2 flex-1 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => onOpenLesson(lesson.id)}
+                      className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-medium min-w-0 flex-1 transition-colors ${
+                        isDone
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-900 dark:bg-emerald-950/25 dark:border-emerald-800 dark:text-emerald-200'
+                          : isActive
+                            ? 'bg-[#e6f0f2] border-[#134e5e]/50 text-[#0e3d4a] dark:bg-[#1b323b] dark:border-[#5eaec2]/50 dark:text-white'
+                            : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-[#134e5e]/40 dark:bg-[#0f171a] dark:border-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      <span
+                        className={`w-5 h-5 rounded-full font-mono text-[11px] font-bold flex items-center justify-center shrink-0 ${
+                          isDone
+                            ? 'bg-emerald-600 text-white'
+                            : isActive
+                              ? 'bg-[#134e5e] text-white'
+                              : 'bg-white border border-slate-300 text-slate-600 dark:bg-[#141e22] dark:border-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {isDone ? <Check className="w-3 h-3" /> : lesson.order}
+                      </span>
+                      <span className="truncate">{lesson.title}</span>
+                    </button>
+                    {idx < unit.lessons.length - 1 && (
+                      <ArrowLeft className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                    )}
+                  </div>
+                );
+              })}
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

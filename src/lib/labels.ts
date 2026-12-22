@@ -2,6 +2,7 @@ import type {
   AnswerProvenance,
   CognitiveSkill,
   Difficulty,
+  MatchingPair,
   QuestionType,
   SourceClassification,
   VerificationStatus,
@@ -126,7 +127,9 @@ export const STORAGE_MODE_LABELS: Record<string, string> = {
 
 export function formatAnswerForDisplay(
   ans: string | boolean | string[] | Record<string, string> | null | undefined,
-  questionType?: QuestionType
+  questionType?: QuestionType,
+  options?: Array<{ id: string; text: string }>,
+  matchingPairs?: MatchingPair[]
 ): string {
   if (ans === null || ans === undefined || ans === '') return 'لم تُقدَّم إجابة';
   if (typeof ans === 'boolean') return ans ? 'صح' : 'خطأ';
@@ -134,9 +137,21 @@ export function formatAnswerForDisplay(
     return questionType === 'chronology' ? ans.join(' ← ') : ans.join(' / ');
   }
   if (typeof ans === 'object') {
+    if (matchingPairs && matchingPairs.length > 0) {
+      return matchingPairs
+        .map((p) => {
+          const val = ans[p.id];
+          return `${p.prompt} ← ${val ? val : 'لم يُختَر'}`;
+        })
+        .join(' · ');
+    }
     return Object.entries(ans)
       .map(([, val]) => val)
       .join(' · ');
+  }
+  if (options && options.length > 0) {
+    const match = options.find((o) => o.id === String(ans));
+    if (match) return `${match.id} — ${match.text}`;
   }
   return String(ans);
 }

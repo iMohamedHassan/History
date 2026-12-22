@@ -1,4 +1,4 @@
-import { Bookmark, PlayCircle, Search } from 'lucide-react';
+import { Bookmark, BookOpenCheck, PlayCircle, Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { PublicQuestion, SemesterId } from '../../shared/types';
 import { api, type EnrichedCurriculum } from '../lib/api';
@@ -12,9 +12,10 @@ import {
 interface QuestionBankViewProps {
   curriculum: EnrichedCurriculum;
   onPracticeQuestion: (question: PublicQuestion) => void;
+  onOpenSolvedQuestions?: () => void;
 }
 
-export function QuestionBankView({ curriculum, onPracticeQuestion }: QuestionBankViewProps) {
+export function QuestionBankView({ curriculum, onPracticeQuestion, onOpenSolvedQuestions }: QuestionBankViewProps) {
   const [semesterId, setSemesterId] = useState<'' | SemesterId>('');
   const [unitId, setUnitId] = useState('');
   const [lessonId, setLessonId] = useState('');
@@ -103,13 +104,25 @@ export function QuestionBankView({ curriculum, onPracticeQuestion }: QuestionBan
 
   return (
     <div className="space-y-6">
-      <header className="space-y-1.5">
-        <h1 className="font-display font-bold text-2xl sm:text-3xl text-slate-900 dark:text-white">
-          بنك الأسئلة الشامل
-        </h1>
-        <p className="text-sm text-slate-600 dark:text-slate-300">
-          تصفّح أسئلة الفصلين الأول والثاني حسب الفصل والوحدة والدرس والموضوع والنوع والمصدر. لا تُكشف الإجابات الصحيحة في المعاينة قبل المحاولة.
-        </p>
+      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="space-y-1.5">
+          <h1 className="font-display font-bold text-2xl sm:text-3xl text-slate-900 dark:text-white">
+            بنك الأسئلة الشامل
+          </h1>
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            تصفّح أسئلة الفصلين الأول والثاني حسب الفصل والوحدة والدرس والموضوع والنوع والمصدر. لا تُكشف الإجابات الصحيحة في المعاينة قبل المحاولة.
+          </p>
+        </div>
+        {onOpenSolvedQuestions && (
+          <button
+            type="button"
+            onClick={onOpenSolvedQuestions}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/35 dark:hover:bg-emerald-950/55 border border-emerald-300 dark:border-emerald-800 text-sm font-semibold text-emerald-900 dark:text-emerald-200 whitespace-nowrap shrink-0"
+          >
+            <BookOpenCheck className="w-4 h-4" />
+            <span>عرض الأسئلة المحلولة بالشرح</span>
+          </button>
+        )}
       </header>
 
       {/* Filter Bar */}

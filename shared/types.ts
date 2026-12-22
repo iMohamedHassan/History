@@ -140,6 +140,46 @@ export interface PublicQuestion {
   };
 }
 
+export interface SolvedQuestion {
+  id: string;
+  semesterId: SemesterId;
+  semesterTitle: string;
+  unitId: string;
+  unitOrder: number;
+  unitTitle: string;
+  lessonId: string;
+  lessonOrder: number;
+  lessonTitle: string;
+  topicId: string;
+  topicOrder: number;
+  topicTitle: string;
+  orderInLesson?: number;
+  type: QuestionType;
+  prompt: string;
+  sourceContext?: string;
+  options?: Array<{ id: string; text: string; isCorrect: boolean; misconception?: string }>;
+  optionExplanations?: OptionExplanationItem[];
+  chronologyItems?: string[];
+  matchingPairs?: MatchingPair[];
+  correctAnswer: string | boolean | string[] | Record<string, string>;
+  acceptedAnswers?: string[];
+  explanation: string;
+  conceptNote?: string;
+  reinforcementNote?: string;
+  misconceptionSummary?: string;
+  modelAnswerOutline?: string;
+  rubric?: RubricCriterion[];
+  difficulty: Difficulty;
+  skill: CognitiveSkill;
+  sourceClassification: SourceClassification;
+  sourceDocumentId: string;
+  sourcePageRef: string;
+  answerProvenance: AnswerProvenance;
+  isOriginalUserPdf?: boolean;
+  isOfficialTextbookQuestion?: boolean;
+  bookmarked?: boolean;
+}
+
 // =========================================================
 // Structured Digital Textbook Content Models
 // =========================================================
@@ -504,12 +544,17 @@ export interface ExamResultQuestionReview {
   topicId: string;
   type: QuestionType;
   prompt: string;
+  sourceContext?: string;
+  options?: Array<{ id: string; text: string }>;
+  optionExplanations?: OptionExplanationItem[];
+  matchingPairs?: MatchingPair[];
   sourcePageRef: string;
   studentAnswer: string | boolean | string[] | Record<string, string> | null;
   correctAnswer: string | boolean | string[] | Record<string, string>;
   isCorrect: boolean | null;
   isUnanswered: boolean;
   explanation: string;
+  misconceptionNote?: string;
   modelAnswerOutline?: string;
   formativeEvaluation?: EssayEvaluationResult;
 }

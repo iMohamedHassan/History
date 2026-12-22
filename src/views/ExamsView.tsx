@@ -366,64 +366,259 @@ export function ExamsView({
           <div className="px-5 py-4 bg-slate-50/80 dark:bg-slate-900/40 font-display font-bold text-lg text-slate-900 dark:text-white">
             المراجعة التفصيلية لجميع أسئلة الاختبار
           </div>
-          {r.reviews.map((rev, idx) => (
-            <div key={rev.questionId} className="p-5 space-y-2.5">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-start gap-2.5">
-                  {rev.type === 'essay' ? (
-                    <AlertCircle className="w-5 h-5 text-[#134e5e] dark:text-[#7ac2d4] shrink-0 mt-0.5" />
-                  ) : rev.isCorrect ? (
-                    <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                  ) : (
-                    <AlertCircle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-                  )}
-                  <div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400 mb-0.5">
-                      سؤال {idx + 1} · {QUESTION_TYPE_LABELS[rev.type as QuestionType]} · {rev.sourcePageRef}
+          {r.reviews.map((rev, idx) => {
+            const fallbackQuestion = activeQuestions.find((q) => q.id === rev.questionId);
+            const resolvedOptions =
+              rev.options && rev.options.length > 0 ? rev.options : fallbackQuestion?.options;
+            const resolvedSourceContext = rev.sourceContext ?? fallbackQuestion?.sourceContext;
+            const isMatchingType =
+              (rev.type === 'matching' || rev.type === 'cause_effect') &&
+              Boolean(rev.matchingPairs && rev.matchingPairs.length > 0);
+            const studentMap =
+              typeof rev.studentAnswer === 'object' &&
+              rev.studentAnswer !== null &&
+              !Array.isArray(rev.studentAnswer)
+                ? (rev.studentAnswer as Record<string, string>)
+                : null;
+            const correctMap =
+              typeof rev.correctAnswer === 'object' &&
+              rev.correctAnswer !== null &&
+              !Array.isArray(rev.correctAnswer)
+                ? (rev.correctAnswer as Record<string, string>)
+                : null;
+            const isObjective = rev.type !== 'essay';
+
+            return (
+              <div key={rev.questionId} className="p-4 sm:p-5 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    {rev.type === 'essay' ? (
+                      <AlertCircle className="w-5 h-5 text-[#134e5e] dark:text-[#7ac2d4] shrink-0 mt-0.5" />
+                    ) : rev.isCorrect ? (
+                      <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                    ) : (
+                      <AlertCircle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    )}
+                    <div className="min-w-0">
+                      <div className="text-xs text-slate-500 dark:text-slate-400 mb-0.5">
+                        سؤال {idx + 1} · {QUESTION_TYPE_LABELS[rev.type as QuestionType]} · {rev.sourcePageRef}
+                      </div>
+                      <p className="font-semibold text-base text-slate-900 dark:text-white leading-relaxed">
+                        {rev.prompt}
+                      </p>
                     </div>
-                    <p className="font-semibold text-base text-slate-900 dark:text-white leading-relaxed">
-                      {rev.prompt}
-                    </p>
                   </div>
                 </div>
-              </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm pr-7">
-                <div>
-                  <span className="text-xs text-slate-500 dark:text-slate-400 block">إجابتك:</span>
-                  <span className="text-slate-800 dark:text-slate-200">
-                    {rev.isUnanswered ? 'لم تُقدَّم إجابة' : formatAnswerForDisplay(rev.studentAnswer, rev.type)}
-                  </span>
-                </div>
-                {rev.type !== 'essay' && (
-                  <div>
-                    <span className="text-xs text-slate-500 dark:text-slate-400 block">الإجابة الصحيحة:</span>
-                    <span className="font-semibold text-slate-900 dark:text-white">
-                      {formatAnswerForDisplay(rev.correctAnswer, rev.type)}
-                    </span>
+                {resolvedSourceContext && (
+                  <blockquote className="sm:mr-7 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border-r-4 border-[#134e5e]/60 border border-slate-200 dark:border-slate-700 text-sm text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-line">
+                    {resolvedSourceContext}
+                  </blockquote>
+                )}
+
+                {isMatchingType && rev.matchingPairs ? (
+                  <div className="sm:mr-7 space-y-2">
+                    <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                      مقارنة المطابقة والتوصيل
+                    </div>
+                    <ul className="space-y-2">
+                      {rev.matchingPairs.map((pair) => {
+                        const studentVal = studentMap?.[pair.id] ?? '';
+                        const expectedVal = correctMap?.[pair.id] ?? pair.match;
+                        const pairCorrect =
+                          !rev.isUnanswered && studentVal.trim() === expectedVal.trim();
+                        return (
+                          <li
+                            key={pair.id}
+                            className={`p-3 rounded-xl border text-xs sm:text-sm space-y-1 ${
+                              pairCorrect
+                                ? 'bg-emerald-50/60 border-emerald-200 dark:bg-emerald-950/20 dark:border-emerald-800/60'
+                                : 'bg-amber-50/60 border-amber-200 dark:bg-amber-950/20 dark:border-amber-800/60'
+                            }`}
+                          >
+                            <div className="font-semibold text-slate-900 dark:text-white">
+                              {pair.prompt}
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs sm:text-sm">
+                              <div>
+                                <span className="text-slate-500 dark:text-slate-400">إجابتك: </span>
+                                <span
+                                  className={
+                                    pairCorrect
+                                      ? 'font-medium text-emerald-800 dark:text-emerald-300'
+                                      : 'font-medium text-rose-800 dark:text-rose-300'
+                                  }
+                                >
+                                  {rev.isUnanswered || !studentVal ? 'لم تُقدَّم إجابة' : studentVal}
+                                </span>
+                              </div>
+                              <div>
+                                <span className="text-slate-500 dark:text-slate-400">الصحيح: </span>
+                                <span className="font-semibold text-slate-900 dark:text-white">
+                                  {expectedVal}
+                                </span>
+                              </div>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm sm:pr-7">
+                    <div
+                      className={`p-3 rounded-xl border ${
+                        !isObjective
+                          ? 'bg-slate-50/70 border-slate-200 dark:bg-slate-900/40 dark:border-slate-700'
+                          : rev.isCorrect
+                            ? 'bg-emerald-50/70 border-emerald-200 dark:bg-emerald-950/20 dark:border-emerald-800/60'
+                            : 'bg-rose-50/60 border-rose-200 dark:bg-rose-950/20 dark:border-rose-800/60'
+                      }`}
+                    >
+                      <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-0.5">
+                        إجابتك:
+                      </span>
+                      <span
+                        className={`font-semibold leading-relaxed ${
+                          !isObjective
+                            ? 'text-slate-800 dark:text-slate-200 font-normal whitespace-pre-line'
+                            : rev.isCorrect
+                              ? 'text-emerald-900 dark:text-emerald-200'
+                              : 'text-rose-900 dark:text-rose-200'
+                        }`}
+                      >
+                        {rev.isUnanswered
+                          ? 'لم تُقدَّم إجابة'
+                          : formatAnswerForDisplay(
+                              rev.studentAnswer,
+                              rev.type,
+                              resolvedOptions,
+                              rev.matchingPairs
+                            )}
+                      </span>
+                    </div>
+                    {isObjective && (
+                      <div className="p-3 rounded-xl border bg-emerald-50/60 border-emerald-200 dark:bg-emerald-950/20 dark:border-emerald-800/60">
+                        <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-0.5">
+                          الإجابة الصحيحة:
+                        </span>
+                        <span className="font-semibold text-emerald-950 dark:text-emerald-100 leading-relaxed">
+                          {formatAnswerForDisplay(
+                            rev.correctAnswer,
+                            rev.type,
+                            resolvedOptions,
+                            rev.matchingPairs
+                          )}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {isObjective &&
+                  !rev.isCorrect &&
+                  !rev.isUnanswered &&
+                  rev.misconceptionNote &&
+                  rev.misconceptionNote.trim() !== (rev.explanation ?? '').trim() && (
+                    <div className="sm:mr-7 p-3 rounded-xl bg-amber-50/80 dark:bg-amber-950/25 border border-amber-200/80 dark:border-amber-800/50 text-xs sm:text-sm">
+                      <span className="font-semibold text-amber-900 dark:text-amber-300">
+                        {rev.type === 'true_false' ? 'تصحيح العبارة: ' : 'سبب اللبس في اختيارك: '}
+                      </span>
+                      <span className="text-slate-800 dark:text-slate-200 leading-relaxed">
+                        {rev.misconceptionNote}
+                      </span>
+                    </div>
+                  )}
+
+                {rev.explanation && (
+                  <p className="text-sm text-slate-700 dark:text-slate-300 sm:pr-7 leading-relaxed">
+                    <strong className="text-slate-900 dark:text-white">الشرح: </strong>
+                    {rev.explanation}
+                  </p>
+                )}
+
+                {isObjective && rev.optionExplanations && rev.optionExplanations.length > 0 && (
+                  <details className="sm:mr-7 rounded-xl bg-slate-50/80 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700/80 overflow-hidden group">
+                    <summary className="px-3.5 py-2.5 cursor-pointer text-xs font-semibold text-[#134e5e] dark:text-[#7ac2d4] select-none hover:bg-slate-100/70 dark:hover:bg-slate-800/60">
+                      عرض جميع الخيارات ({rev.optionExplanations.length}) وتحليل سبب صحة الصواب وخطأ البدائل
+                    </summary>
+                    <ul className="p-3 pt-1 space-y-2 border-t border-slate-200/70 dark:border-slate-700/70">
+                      {rev.optionExplanations.map((opt) => {
+                        const isPicked =
+                          !rev.isUnanswered && String(rev.studentAnswer) === opt.id;
+                        return (
+                          <li
+                            key={opt.id}
+                            className={`p-2.5 rounded-lg border text-xs sm:text-sm ${
+                              opt.isCorrect
+                                ? 'bg-emerald-50/75 border-emerald-200 dark:bg-emerald-950/25 dark:border-emerald-800/60'
+                                : isPicked
+                                  ? 'bg-rose-50/75 border-rose-200 dark:bg-rose-950/25 dark:border-rose-800/60'
+                                  : 'bg-white/80 border-slate-200/80 dark:bg-[#141e22] dark:border-slate-700/70'
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2 font-semibold text-slate-900 dark:text-white">
+                              <span>
+                                {opt.isCorrect ? '✓ ' : isPicked ? '✗ ' : '• '}
+                                ({opt.id}) {opt.text}
+                              </span>
+                              <span
+                                className={`text-[11px] font-medium ${
+                                  opt.isCorrect
+                                    ? 'text-emerald-700 dark:text-emerald-400'
+                                    : isPicked
+                                      ? 'text-rose-700 dark:text-rose-400'
+                                      : 'text-slate-500 dark:text-slate-400'
+                                }`}
+                              >
+                                {opt.isCorrect
+                                  ? isPicked
+                                    ? 'اختيارك · الخيار الصحيح'
+                                    : 'الخيار الصحيح'
+                                  : isPicked
+                                    ? 'اختيارك'
+                                    : 'خيار غير صحيح'}
+                              </span>
+                            </div>
+                            <p className="mt-1 text-slate-700 dark:text-slate-300 leading-relaxed">
+                              {opt.explanation}
+                            </p>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </details>
+                )}
+
+                {rev.type === 'essay' && rev.formativeEvaluation && (
+                  <div className="sm:mr-7 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm space-y-2">
+                    <div className="font-semibold text-[#134e5e] dark:text-[#7ac2d4]">
+                      تقييم تكويني استرشادي (غير رسمي):{' '}
+                      <span className="font-mono tabular-nums">
+                        {typeof rev.formativeEvaluation.score === 'number'
+                          ? rev.formativeEvaluation.score
+                          : rev.formativeEvaluation.formativeScore}
+                        /{rev.formativeEvaluation.maxScore}
+                      </span>
+                    </div>
+                    <p className="text-slate-600 dark:text-slate-300">
+                      {rev.formativeEvaluation.disclaimer}
+                    </p>
+                    {rev.formativeEvaluation.explanation && (
+                      <p className="text-slate-800 dark:text-slate-200 leading-relaxed">
+                        {rev.formativeEvaluation.explanation}
+                      </p>
+                    )}
+                    {rev.modelAnswerOutline && (
+                      <p className="text-slate-700 dark:text-slate-200 pt-1">
+                        <strong>النموذج المقترح:</strong> {rev.modelAnswerOutline}
+                      </p>
+                    )}
                   </div>
                 )}
               </div>
-
-              <p className="text-sm text-slate-700 dark:text-slate-300 pr-7 leading-relaxed">
-                {rev.explanation}
-              </p>
-
-              {rev.type === 'essay' && rev.formativeEvaluation && (
-                <div className="mr-7 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm space-y-1">
-                  <div className="font-semibold text-[#134e5e] dark:text-[#7ac2d4]">
-                    تقييم تكويني استرشادي (غير رسمي): {rev.formativeEvaluation.formativeScore}/{rev.formativeEvaluation.maxScore}
-                  </div>
-                  <p className="text-slate-600 dark:text-slate-300">{rev.formativeEvaluation.disclaimer}</p>
-                  {rev.modelAnswerOutline && (
-                    <p className="text-slate-700 dark:text-slate-200 pt-1">
-                      <strong>النموذج المقترح:</strong> {rev.modelAnswerOutline}
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
-          ))}
+            );
+          })}
         </section>
       </div>
     );

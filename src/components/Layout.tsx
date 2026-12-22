@@ -9,6 +9,7 @@ export type AppRoute =
   | 'topic'
   | 'practice'
   | 'bank'
+  | 'solved'
   | 'exams'
   | 'mistakes'
   | 'bookmarks'
@@ -26,10 +27,11 @@ interface LayoutProps {
   children: ReactNode;
 }
 
-// Exact 6 primary student navigation links — ZERO admin links in student UI
+// Primary student navigation links — ZERO admin links in student UI
 const PRIMARY_NAV: Array<{ route: AppRoute; label: string }> = [
   { route: 'dashboard', label: 'الرئيسية' },
   { route: 'curriculum', label: 'المنهج' },
+  { route: 'solved', label: 'الأسئلة المحلولة' },
   { route: 'exams', label: 'الاختبارات' },
   { route: 'mistakes', label: 'دفتر الأخطاء' },
   { route: 'bookmarks', label: 'المحفوظات' },
@@ -83,8 +85,8 @@ export function Layout({
             </span>
           </button>
 
-          {/* Zone 2: Exact 6 Student Links */}
-          <nav aria-label="التنقل الرئيسي" className="hidden lg:flex items-center gap-1">
+          {/* Zone 2: Student Primary Links */}
+          <nav aria-label="التنقل الرئيسي" className="hidden lg:flex items-center gap-0.5">
             {PRIMARY_NAV.map((item) => {
               const active = isNavActive(item.route);
               return (
@@ -92,7 +94,7 @@ export function Layout({
                   key={item.route}
                   type="button"
                   onClick={() => handleNav(item.route)}
-                  className={`px-3 py-2 text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+                  className={`px-2.5 py-2 text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors ${
                     active
                       ? 'border-[#134e5e] text-[#134e5e] dark:border-[#5eaec2] dark:text-[#edf2f4]'
                       : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
@@ -230,6 +232,13 @@ export function Layout({
               className="hover:text-slate-900 dark:hover:text-white"
             >
               بنك الأسئلة
+            </button>
+            <button
+              type="button"
+              onClick={() => handleNav('solved')}
+              className="hover:text-slate-900 dark:hover:text-white"
+            >
+              الأسئلة المحلولة
             </button>
             <button
               type="button"

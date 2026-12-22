@@ -26,6 +26,7 @@ import { PracticeView } from './views/PracticeView';
 import { ProgressView } from './views/ProgressView';
 import { QuestionBankView } from './views/QuestionBankView';
 import { SettingsView } from './views/SettingsView';
+import { SolvedQuestionsView } from './views/SolvedQuestionsView';
 import { TopicStudyView } from './views/TopicStudyView';
 
 function checkIsAdminRoute(): boolean {
@@ -42,6 +43,11 @@ export default function App() {
   const [activeSemesterId, setActiveSemesterId] = useState<SemesterId>('sem1');
   const [activeLessonId, setActiveLessonId] = useState<string>('u1-l1');
   const [activeTopicId, setActiveTopicId] = useState<string>('u1-l1-t1');
+  const [solvedFilter, setSolvedFilter] = useState<{
+    semesterId?: '' | SemesterId;
+    unitId?: string;
+    lessonId?: string;
+  }>({});
 
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [curriculum, setCurriculum] = useState<EnrichedCurriculum | null>(null);
@@ -150,6 +156,16 @@ export default function App() {
   const handleOpenTopic = (topicId: string) => {
     setActiveTopicId(topicId);
     setRoute('topic');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleOpenSolvedQuestions = (filter: {
+    semesterId?: '' | SemesterId;
+    unitId?: string;
+    lessonId?: string;
+  } = {}) => {
+    setSolvedFilter(filter);
+    setRoute('solved');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -286,6 +302,7 @@ export default function App() {
     <Layout
       currentRoute={route}
       onNavigate={(next) => {
+        if (next === 'solved') setSolvedFilter({});
         setRoute(next);
         if (next === 'dashboard' || next === 'curriculum') {
           refreshCore().catch(() => undefined);
@@ -321,6 +338,7 @@ export default function App() {
           onSelectSemester={setActiveSemesterId}
           onOpenLesson={handleOpenLesson}
           onOpenQuestionBank={() => setRoute('bank')}
+          onOpenSolvedQuestions={(semesterId) => handleOpenSolvedQuestions({ semesterId })}
           onStartSemesterExam={handleStartSemesterExam}
         />
       )}
@@ -337,6 +355,9 @@ export default function App() {
           onStartLessonPractice={(lessonId, label) =>
             handleStartPractice({ lessonId, mode: 'lesson', sessionLabel: label })
           }
+          onOpenSolvedLesson={(semesterId, unitId, lessonId) =>
+            handleOpenSolvedQuestions({ semesterId, unitId, lessonId })
+          }
           onStartLessonExam={handleStartLessonExam}
         />
       )}
@@ -347,6 +368,9 @@ export default function App() {
           onOpenCurriculum={() => setRoute('curriculum')}
           onOpenLesson={handleOpenLesson}
           onOpenTopic={handleOpenTopic}
+          onOpenSolvedLesson={(semesterId, unitId, lessonId) =>
+            handleOpenSolvedQuestions({ semesterId, unitId, lessonId })
+          }
           onStartTopicPractice={(lessonId, topicId, label) =>
             handleStartPractice({ lessonId, topicId, mode: 'topic', sessionLabel: label })
           }
@@ -381,6 +405,20 @@ export default function App() {
         <QuestionBankView
           curriculum={curriculum}
           onPracticeQuestion={handlePracticeSingleQuestion}
+          onOpenSolvedQuestions={() => handleOpenSolvedQuestions({})}
+        />
+      )}
+
+      {route === 'solved' && (
+        <SolvedQuestionsView
+          curriculum={curriculum}
+          initialSemesterId={solvedFilter.semesterId}
+          initialUnitId={solvedFilter.unitId}
+          initialLessonId={solvedFilter.lessonId}
+          onStartLessonPractice={(lessonId, label) =>
+            handleStartPractice({ lessonId, mode: 'lesson', sessionLabel: label })
+          }
+          onOpenLesson={handleOpenLesson}
         />
       )}
 

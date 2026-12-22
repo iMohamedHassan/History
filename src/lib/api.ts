@@ -17,6 +17,7 @@ import type {
   SemesterProgressSummary,
   SourceConflict,
   SourceDocument,
+  SolvedQuestion,
   Topic,
   TopicLearningState,
   TopicMasteryRecord,
@@ -423,6 +424,19 @@ export const api = {
     });
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     return request<{ total: number; questions: PublicQuestion[] }>(`/questions${suffix}`);
+  },
+
+  getSolvedQuestions: (params: Record<string, string | undefined>) => {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v) qs.set(k, v);
+    });
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<{
+      total: number;
+      countsByLesson: Record<string, number>;
+      questions: SolvedQuestion[];
+    }>(`/solved-questions${suffix}`);
   },
 
   getQuestion: (id: string) => request<{ question: PublicQuestion }>(`/questions/${encodeURIComponent(id)}`),

@@ -8,12 +8,14 @@ import type {
   LearningActivityEvent,
   Lesson,
   MistakeItem,
+  OptionExplanationItem,
   PracticeFeedbackResponse,
   PublicQuestion,
   Question,
   QuestionAttempt,
   SemesterId,
   SemesterProgressSummary,
+  SolvedQuestion,
   Topic,
   TopicMasteryRecord,
   UserProfile,
@@ -66,6 +68,67 @@ function extractBearer(req: Request): string | undefined {
     return header.slice(7).trim();
   }
   return undefined;
+}
+
+function buildMisconceptionNote(
+  question: Question,
+  studentAnswer: unknown,
+  isCorrect: boolean | null
+): string | undefined {
+  if (isCorrect !== false) return undefined;
+  if (question.options && question.options.length > 0 && typeof studentAnswer === 'string') {
+    const picked = question.options.find((o) => o.id === studentAnswer);
+    return picked?.misconception || question.misconceptionSummary;
+  }
+  if (question.type === 'true_false') {
+    return question.misconceptionSummary || question.explanation;
+  }
+  return question.misconceptionSummary;
+}
+
+function buildOptionExplanations(question: Question): OptionExplanationItem[] | undefined {
+  if (!question.options || question.options.length === 0) return undefined;
+  return question.options.map((o) => {
+    const isOptCorrect = o.id === String(question.correctAnswer);
+    return {
+      id: o.id,
+      text: o.text,
+      isCorrect: isOptCorrect,
+      explanation: isOptCorrect
+        ? question.explanation
+        : o.misconception || 'هذا الخيار غير صحيح وفق المحتوى المعتمد للدرس.',
+    };
+  });
+}
+
+function enrichExamReview(
+  rev: ExamResultQuestionReview,
+  q: Question | undefined
+): ExamResultQuestionReview {
+  if (!q) return rev;
+  const options =
+    rev.options && rev.options.length > 0
+      ? rev.options
+      : q.options?.map((o) => ({ id: o.id, text: o.text }));
+  const optionExplanations =
+    rev.optionExplanations && rev.optionExplanations.length > 0
+      ? rev.optionExplanations
+      : buildOptionExplanations(q);
+  const matchingPairs =
+    rev.matchingPairs && rev.matchingPairs.length > 0 ? rev.matchingPairs : q.matchingPairs;
+  const sourceContext = rev.sourceContext ?? q.sourceContext;
+  const misconceptionNote =
+    rev.misconceptionNote ??
+    (rev.isUnanswered ? undefined : buildMisconceptionNote(q, rev.studentAnswer, rev.isCorrect));
+
+  return {
+    ...rev,
+    sourceContext,
+    options,
+    optionExplanations,
+    matchingPairs,
+    misconceptionNote,
+  };
 }
 
 function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
@@ -1050,6 +1113,183 @@ export function buildApiRouter(): Router {
   });
 
   // =========================================================
+  // Solved Questions Study Guide (grouped by Unit -> Lesson -> Topic)
+  // =========================================================
+  router.get('/solved-questions', requireAuth, (req: AuthedRequest, res) => {
+    const userId = req.user!.id;
+    const {
+      semesterId,
+      unitId,
+      lessonId,
+      topicId,
+      type,
+      difficulty,
+      source,
+      search,
+    } = req.query as Record<string, string | undefined>;
+    const semFilter = parseSemesterQuery(semesterId);
+
+    const topicMeta = new Map<
+      string,
+      {
+        semesterId: SemesterId;
+        semesterTitle: string;
+        unitOrder: number;
+        unitTitle: string;
+        lessonOrder: number;
+        lessonTitle: string;
+        topicOrder: number;
+        topicTitle: string;
+      }
+    >();
+    const unitOrderMap = new Map<string, number>();
+    const lessonOrderMap = new Map<string, number>();
+
+    for (const unit of store.state.curriculum.units) {
+      const semId: SemesterId = unit.semesterId ?? (unit.id.startsWith('s2-') ? 'sem2' : 'sem1');
+      unitOrderMap.set(unit.id, unit.order);
+      for (const lesson of unit.lessons) {
+        lessonOrderMap.set(lesson.id, lesson.order);
+        lesson.topics.forEach((topic, tIdx) => {
+          topicMeta.set(topic.id, {
+            semesterId: semId,
+            semesterTitle: getSemesterTitle(semId),
+            unitOrder: unit.order,
+            unitTitle: unit.title,
+            lessonOrder: lesson.order,
+            lessonTitle: lesson.title,
+            topicOrder: topic.order ?? tIdx + 1,
+            topicTitle: topic.title,
+          });
+        });
+      }
+    }
+
+    const typeRank: Record<string, number> = {
+      mcq: 1,
+      source_analysis: 2,
+      timeline_reading: 3,
+      true_false: 4,
+      fill_blank: 5,
+      short_answer: 6,
+      chronology: 7,
+      matching: 8,
+      cause_effect: 9,
+      comparison: 10,
+      essay: 11,
+    };
+
+    const userBookmarks = new Set(
+      store.state.bookmarks.filter((b) => b.userId === userId).map((b) => b.questionId)
+    );
+
+    const published = store.state.questions.filter((q) => q.publicationStatus === 'published');
+
+    // Lesson counts reflect the unfiltered published set so navigation badges stay accurate
+    const countsByLesson: Record<string, number> = {};
+    for (const q of published) {
+      countsByLesson[q.lessonId] = (countsByLesson[q.lessonId] || 0) + 1;
+    }
+
+    let list = published;
+    if (semFilter) list = list.filter((q) => q.semesterId === semFilter);
+    if (unitId) list = list.filter((q) => q.unitId === unitId);
+    if (lessonId) list = list.filter((q) => q.lessonId === lessonId);
+    if (topicId) list = list.filter((q) => q.topicId === topicId);
+    if (type) list = list.filter((q) => q.type === type);
+    if (difficulty) list = list.filter((q) => q.difficulty === difficulty);
+    if (source === 'original') list = list.filter((q) => q.isOriginalUserPdf);
+    if (source === 'official_textbook') list = list.filter((q) => q.sourceClassification === 'moe_student_book');
+    if (source === 'additional') {
+      list = list.filter(
+        (q) => q.sourceClassification === 'derived_supplementary' || q.sourceClassification === 'ai_generated'
+      );
+    }
+    if (source === 'assessment') list = list.filter((q) => q.sourceClassification === 'moe_assessment_book');
+    if (search && search.trim()) {
+      const needle = normalizeArabic(search.trim());
+      list = list.filter(
+        (q) =>
+          normalizeArabic(q.prompt).includes(needle) ||
+          normalizeArabic(q.explanation || '').includes(needle)
+      );
+    }
+
+    const sorted = [...list].sort((a, b) => {
+      const semA = a.semesterId === 'sem2' ? 2 : 1;
+      const semB = b.semesterId === 'sem2' ? 2 : 1;
+      if (semA !== semB) return semA - semB;
+      const uA = unitOrderMap.get(a.unitId) ?? 99;
+      const uB = unitOrderMap.get(b.unitId) ?? 99;
+      if (uA !== uB) return uA - uB;
+      const lA = lessonOrderMap.get(a.lessonId) ?? 99;
+      const lB = lessonOrderMap.get(b.lessonId) ?? 99;
+      if (lA !== lB) return lA - lB;
+      const tRankA = typeRank[a.type] ?? 99;
+      const tRankB = typeRank[b.type] ?? 99;
+      if (tRankA !== tRankB) return tRankA - tRankB;
+      return (a.orderInLesson ?? 999) - (b.orderInLesson ?? 999);
+    });
+
+    const solved: SolvedQuestion[] = sorted.map((q) => {
+      const meta = topicMeta.get(q.topicId);
+      const semId: SemesterId = meta?.semesterId ?? (q.semesterId === 'sem2' ? 'sem2' : 'sem1');
+      const correctStr = String(q.correctAnswer);
+      const options = q.options?.map((o) => ({
+        id: o.id,
+        text: o.text,
+        isCorrect: o.id === correctStr,
+        misconception: o.misconception,
+      }));
+      return {
+        id: q.id,
+        semesterId: semId,
+        semesterTitle: meta?.semesterTitle ?? getSemesterTitle(semId),
+        unitId: q.unitId,
+        unitOrder: meta?.unitOrder ?? (unitOrderMap.get(q.unitId) ?? 1),
+        unitTitle: meta?.unitTitle ?? q.unitId,
+        lessonId: q.lessonId,
+        lessonOrder: meta?.lessonOrder ?? (lessonOrderMap.get(q.lessonId) ?? 1),
+        lessonTitle: meta?.lessonTitle ?? q.lessonId,
+        topicId: q.topicId,
+        topicOrder: meta?.topicOrder ?? 1,
+        topicTitle: meta?.topicTitle ?? '',
+        orderInLesson: q.orderInLesson,
+        type: q.type,
+        prompt: q.prompt,
+        sourceContext: q.sourceContext,
+        options,
+        optionExplanations: buildOptionExplanations(q),
+        chronologyItems: q.chronologyItems,
+        matchingPairs: q.matchingPairs,
+        correctAnswer: q.correctAnswer,
+        acceptedAnswers: q.acceptedAnswers,
+        explanation: q.explanation,
+        conceptNote: q.conceptNote,
+        reinforcementNote: q.reinforcementNote,
+        misconceptionSummary: q.misconceptionSummary,
+        modelAnswerOutline: q.modelAnswerOutline,
+        rubric: q.rubric,
+        difficulty: q.difficulty,
+        skill: q.skill,
+        sourceClassification: q.sourceClassification,
+        sourceDocumentId: q.sourceDocumentId,
+        sourcePageRef: q.sourcePageRef,
+        answerProvenance: q.answerProvenance,
+        isOriginalUserPdf: q.isOriginalUserPdf,
+        isOfficialTextbookQuestion: q.isOfficialTextbookQuestion,
+        bookmarked: userBookmarks.has(q.id),
+      };
+    });
+
+    res.json({
+      total: solved.length,
+      countsByLesson,
+      questions: solved,
+    });
+  });
+
+  // =========================================================
   // Practice Session & Submission (Topic-Locked & Pedagogically Ordered)
   // =========================================================
   router.post('/practice/sessions', requireAuth, (req: AuthedRequest, res) => {
@@ -1299,32 +1539,8 @@ export function buildApiRouter(): Router {
       question.semesterId
     );
 
-    let misconceptionNote: string | undefined;
-    if (evalObj.isCorrect === false) {
-      if ((question.type === 'mcq' || question.type === 'source_analysis') && question.options) {
-        const picked = question.options.find((o) => o.id === String(studentAnswer));
-        misconceptionNote = picked?.misconception || question.misconceptionSummary;
-      } else if (question.type === 'true_false') {
-        misconceptionNote = question.misconceptionSummary || question.explanation;
-      } else {
-        misconceptionNote = question.misconceptionSummary;
-      }
-    }
-
-    const optionExplanations =
-      question.options && question.options.length > 0
-        ? question.options.map((o) => {
-            const isOptCorrect = o.id === String(question.correctAnswer);
-            return {
-              id: o.id,
-              text: o.text,
-              isCorrect: isOptCorrect,
-              explanation: isOptCorrect
-                ? question.explanation
-                : o.misconception || 'هذا الخيار غير صحيح وفق المحتوى المعتمد للدرس.',
-            };
-          })
-        : undefined;
+    const misconceptionNote = buildMisconceptionNote(question, studentAnswer, evalObj.isCorrect);
+    const optionExplanations = buildOptionExplanations(question);
 
     const similar = store.state.questions.find(
       (q) =>
@@ -1668,8 +1884,21 @@ export function buildApiRouter(): Router {
       .filter((q): q is Question => Boolean(q))
       .map((q) => toPublicQuestion(q, req.user!.id, false));
 
+    const enrichedAttempt =
+      attempt.status === 'submitted' && attempt.result
+        ? {
+            ...attempt,
+            result: {
+              ...attempt.result,
+              reviews: attempt.result.reviews.map((rev) =>
+                enrichExamReview(rev, qMap.get(rev.questionId))
+              ),
+            },
+          }
+        : { ...attempt, result: undefined };
+
     res.json({
-      attempt: attempt.status === 'submitted' ? attempt : { ...attempt, result: undefined },
+      attempt: enrichedAttempt,
       questions,
     });
   });
@@ -1816,23 +2045,28 @@ export function buildApiRouter(): Router {
         });
       }
 
-      reviews.push({
-        questionId: q.id,
-        semesterId: qSem,
-        unitId: q.unitId,
-        lessonId: q.lessonId,
-        topicId: q.topicId,
-        type: q.type,
-        prompt: q.prompt,
-        sourcePageRef: q.sourcePageRef,
-        studentAnswer: isUnanswered ? null : ans,
-        correctAnswer: q.correctAnswer,
-        isCorrect,
-        isUnanswered,
-        explanation: q.explanation,
-        modelAnswerOutline: q.modelAnswerOutline,
-        formativeEvaluation,
-      });
+      reviews.push(
+        enrichExamReview(
+          {
+            questionId: q.id,
+            semesterId: qSem,
+            unitId: q.unitId,
+            lessonId: q.lessonId,
+            topicId: q.topicId,
+            type: q.type,
+            prompt: q.prompt,
+            sourcePageRef: q.sourcePageRef,
+            studentAnswer: isUnanswered ? null : ans,
+            correctAnswer: q.correctAnswer,
+            isCorrect,
+            isUnanswered,
+            explanation: q.explanation,
+            modelAnswerOutline: q.modelAnswerOutline,
+            formativeEvaluation,
+          },
+          q
+        )
+      );
     }
 
     const objectiveScorePercent =
